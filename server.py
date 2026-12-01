@@ -1,6 +1,15 @@
 from datetime import date, datetime, time, timedelta
 from typing import Annotated, Literal
 
+from contextlib import asynccontextmanager
+
+from auth.oauth_provider import (
+    google_auth_provider,
+    postgres_store,
+)
+
+from auth.google_auth import get_calendar_service
+
 from fastmcp import FastMCP
 from pydantic import Field
 
@@ -49,8 +58,23 @@ from schemas.event_schema import (
     AvailableSlotsSchema,
 )
 
-mcp = FastMCP("Google Calendar MCP", mask_error_details=True)
+@asynccontextmanager
+async def app_lifespan(server):
+    """
+    Manage PostgreSQL storage during the FastMCP server lifecycle.
+    Opens the PostgreSQL connection pool on startup and closes
+    it cleanly when the server shuts down.
+    """
+    async with postgres_store:
+        yield {}
 
+
+mcp = FastMCP(
+    name="Google Calendar MCP",
+    auth=google_auth_provider,
+    lifespan=app_lifespan,
+    mask_error_details=True,
+)
 
 # ==================================================
 # 1. CREATE CALENDAR EVENT
@@ -1235,4 +1259,8 @@ IMPORTANT:
 # ==================================================
 
 if __name__ == "__main__":
-    mcp.run(transport="stdio")
+    mcp.run(
+        transport="http",
+        host="0.0.0.0",
+        port=8000,
+    )
