@@ -40,7 +40,7 @@ MCP_BASE_URL = get_required_env("MCP_BASE_URL").rstrip("/")
 google_auth_provider = GoogleProvider(
     client_id=get_required_env("GOOGLE_CLIENT_ID"),
     client_secret=get_required_env("GOOGLE_CLIENT_SECRET"),
-
+    token_expiry_threshold_seconds=3600,
     base_url=MCP_BASE_URL,
     redirect_path="/auth/callback",
 
