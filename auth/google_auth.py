@@ -6,10 +6,9 @@ from googleapiclient.discovery import build
 
 def get_calendar_credentials() -> Credentials:
     """
-    Get the authenticated user's upstream Google access token
+    Retrieve the authenticated user's Google access token
     from the current FastMCP request.
     """
-
     access_token = get_access_token()
 
     if access_token is None or not access_token.token:
@@ -20,17 +19,16 @@ def get_calendar_credentials() -> Credentials:
 
     return Credentials(
         token=access_token.token,
+        token_uri="https://oauth2.googleapis.com/token",
     )
 
 
 def get_calendar_service():
     """
-    Build a Google Calendar API client for the current user.
-
-    A new client is created per request to prevent credentials
-    from being shared between different users.
+    Create a Google Calendar API client for the authenticated user.
+    A new client is created for every call to prevent credentials
+    from being shared between users.
     """
-
     credentials = get_calendar_credentials()
 
     return build(
