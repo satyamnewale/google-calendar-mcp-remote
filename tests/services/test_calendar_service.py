@@ -307,3 +307,101 @@ def test_event_search_does_not_silently_truncate(
             ),
             max_results=1,
         )
+
+@pytest.mark.services
+def test_list_calendars_handles_pagination(
+    mock_calendar_service,
+    monkeypatch,
+):
+    use_mock_service(monkeypatch, mock_calendar_service)
+
+    execute = (
+        mock_calendar_service
+        .calendarList.return_value
+        .list.return_value
+        .execute
+    )
+
+    execute.side_effect = [
+        {
+            "items": [
+                {"id": "primary", "summary": "Personal"},
+            ],
+            "nextPageToken": "page_2",
+        },
+        {
+            "items": [
+                {"id": "work", "summary": "Work"},
+            ],
+        },
+    ]
+
+    result = calendar_service.list_calendars()
+
+    assert [item["id"] for item in result] == [
+        "primary",
+        "work",
+    ]
+
+    assert execute.call_count == 2
+
+    calls = (
+        mock_calendar_service
+        .calendarList.return_value
+        .list.call_args_list
+    )
+
+    assert calls[0].kwargs["maxResults"] == 250
+    assert calls[0].kwargs["pageToken"] is None
+
+    assert calls[1].kwargs["maxResults"] == 250
+    assert calls[1].kwargs["pageToken"] == "page_2"
+
+
+@pytest.mark.services
+def test_list_calendars_returns_empty_list(
+    mock_calendar_service,
+    monkeypatch,
+):
+    use_mock_service(monkeypatch, mock_calendar_service)
+
+    execute = (
+        mock_calendar_service
+        .calendarList.return_value
+        .list.return_value
+        .execute
+    )
+
+    execute.return_value = {}
+
+    assert calendar_service.list_calendars() == []
+    assert execute.call_count == 1
+
+
+@pytest.mark.services
+def test_list_calendars_stops_repeated_page_token(
+    mock_calendar_service,
+    monkeypatch,
+):
+    use_mock_service(monkeypatch, mock_calendar_service)
+
+    execute = (
+        mock_calendar_service
+        .calendarList.return_value
+        .list.return_value
+        .execute
+    )
+
+    execute.side_effect = [
+        {
+            "items": [{"id": "primary"}],
+            "nextPageToken": "repeated_token",
+        },
+        {
+            "items": [{"id": "work"}],
+            "nextPageToken": "repeated_token",
+        },
+    ]
+
+    with pytest.raises(RuntimeError, match="repeated calendar-list"):
+        calendar_service.list_calendars()

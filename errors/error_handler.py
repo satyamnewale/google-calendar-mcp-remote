@@ -221,7 +221,6 @@ def handle_application_error(exc: CalendarError) -> str:
         retryable=getattr(exc, "retryable", False),
     )
 
-
 def handle_error(exc: Exception) -> str:
     """Classify an exception and return a safe client-facing response."""
 
@@ -251,19 +250,27 @@ def handle_error(exc: Exception) -> str:
             action="Reconnect the Google account and check its OAuth credentials.",
         )
 
+    # PermissionError is a subclass of OSError.
+    # Handle it before the generic operating-system error branch.
+    if isinstance(exc, PermissionError):
+        return create_error_response(
+            code="AUTHENTICATION_REQUIRED",
+            message="Google Calendar authentication is missing or unavailable.",
+            action="Reconnect the Google account and authorize access before retrying.",
+        )
+
     if isinstance(exc, FileNotFoundError):
-    
-            logger.error("Required OAuth configuration file is missing.")
-    
-            return create_error_response(
-                code="OAUTH_CONFIGURATION_MISSING",
-                message=("The Google OAuth client credentials file is missing."),
-                action=(
-                    "Configure the Google OAuth client credentials "
-                    "for this server instance."
-                ),
-            )
-    
+        logger.error("Required OAuth configuration file is missing.")
+
+        return create_error_response(
+            code="OAUTH_CONFIGURATION_MISSING",
+            message="The Google OAuth client credentials file is missing.",
+            action=(
+                "Configure the Google OAuth client credentials "
+                "for this server instance."
+            ),
+        )
+
     if isinstance(exc, (ConnectionError, TimeoutError, OSError)):
         return create_error_response(
             code="NETWORK_ERROR",
@@ -277,9 +284,11 @@ def handle_error(exc: Exception) -> str:
     return create_error_response(
         code="INTERNAL_SERVER_ERROR",
         message="An unexpected error occurred while processing the calendar request.",
-        action="Retry once. If the problem continues, contact the server administrator with the tool name and approximate time of failure.",
+        action=(
+            "Retry once. If the problem continues, contact the server "
+            "administrator with the tool name and approximate time of failure."
+        ),
     )
-
 
 def handle_tool_errors(func):
     """Decorator for consistent error handling across MCP tools."""

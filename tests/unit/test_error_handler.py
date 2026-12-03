@@ -2,7 +2,8 @@
 import pytest
 
 from fastmcp.exceptions import ToolError
-
+import json
+from errors.error_handler import handle_error
 from errors.error_handler import handle_tool_errors
 
 @pytest.mark.unit
@@ -62,3 +63,15 @@ def test_function_return_list():
 
     assert isinstance(result, list)
     assert result[0]["id"] == "event_001"
+
+@pytest.mark.unit
+def test_permission_error_is_reported_as_authentication_error():
+    result = handle_error(
+        PermissionError("Google authentication is required.")
+    )
+
+    parsed = json.loads(result)
+
+    assert parsed["success"] is False
+    assert parsed["error"]["code"] == "AUTHENTICATION_REQUIRED"
+    assert parsed["error"]["retryable"] is False

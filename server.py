@@ -3,12 +3,12 @@ from typing import Annotated, Literal
 
 from contextlib import asynccontextmanager
 
+import os
+
 from auth.oauth_provider import (
     google_auth_provider,
     postgres_store,
 )
-
-from auth.google_auth import get_calendar_service
 
 from fastmcp import FastMCP
 from pydantic import Field
@@ -247,6 +247,11 @@ IMPORTANT:
 - Use an explicit IANA timezone for timed events.
 - All-day events use date boundaries.
 - Check availability when appropriate.
+- Availability checks are best-effort and are not an atomic
+  reservation. Another client may create an overlapping event
+  between the availability check and event insertion.
+- If a conflict is detected, obtain explicit user confirmation
+  before setting allow_conflict=True.
 - Never claim success without a successful API result.
     """
 
@@ -1258,9 +1263,11 @@ IMPORTANT:
 # SERVER ENTRY POINT
 # ==================================================
 
+import os
+
 if __name__ == "__main__":
     mcp.run(
         transport="http",
         host="0.0.0.0",
-        port=8000,
+        port=int(os.environ.get("PORT", "8000")),
     )
