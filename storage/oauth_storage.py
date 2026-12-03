@@ -21,7 +21,6 @@ class PgBouncerCompatiblePostgreSQLStore(PostgreSQLStore):
             statement_cache_size=0,
         )
 
-
 def create_oauth_storage():
     database_url = os.environ["SUPABASE_DB_URL"]
     encryption_key = os.environ["OAUTH_ENCRYPTION_KEY"]
