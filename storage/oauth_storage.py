@@ -18,6 +18,8 @@ class PgBouncerCompatiblePostgreSQLStore(PostgreSQLStore):
     async def _create_pool(self) -> asyncpg.Pool:
         return await asyncpg.create_pool(
             self._url,
+            min_size=1,
+            max_size=2,
             statement_cache_size=0,
         )
 
