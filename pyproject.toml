@@ -27,10 +27,13 @@ dev = [
 minversion = "8.0"
 
 testpaths = ["tests"]
+pythonpath = ["."]
 
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+
+asyncio_default_fixture_loop_scope = "function"
 
 addopts = [
     "-v",
@@ -42,4 +45,6 @@ markers = [
     "unit: Unit tests",
     "integration: Integration tests",
     "services: Service-layer tests",
+    "auth: Authentication tests",
+    "storage: Storage tests",
 ]

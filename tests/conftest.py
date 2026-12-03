@@ -1,7 +1,24 @@
-
 import pytest
 from unittest.mock import MagicMock
+import os
 
+TEST_ENV = {
+    "GOOGLE_CLIENT_ID": "test-client-id",
+    "GOOGLE_CLIENT_SECRET": "test-client-secret",
+    "MCP_BASE_URL": "http://localhost:8000",
+    "SUPABASE_DB_URL": (
+        "postgresql://test:test@localhost:5432/test_db"
+    ),
+    "OAUTH_ENCRYPTION_KEY": (
+        "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+    ),
+    "FASTMCP_JWT_SIGNING_KEY": (
+        "test-jwt-signing-key-for-automated-tests-only"
+    ),
+}
+
+for key, value in TEST_ENV.items():
+    os.environ.setdefault(key, value)
 
 @pytest.fixture
 def mock_calendar_service():
