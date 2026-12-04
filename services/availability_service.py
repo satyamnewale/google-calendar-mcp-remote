@@ -5,7 +5,6 @@ from config.settings import CALENDAR_ID, TIMEZONE
 
 from utils.datetime_utils import to_rfc3339
 from utils.validators import (
-    validate_event_time,
     validate_time_range,
 )
 

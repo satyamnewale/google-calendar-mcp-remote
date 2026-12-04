@@ -1,5 +1,5 @@
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 from services.event_search import (
     get_event_for_day,

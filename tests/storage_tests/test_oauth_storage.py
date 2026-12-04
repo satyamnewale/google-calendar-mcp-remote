@@ -76,7 +76,7 @@ def test_storage_creates_postgresql_store(
 
     monkeypatch.setattr(
         oauth_storage,
-        "PostgreSQLStore",
+        "PgBouncerCompatiblePostgreSQLStore",
         mock_postgres,
     )
 

@@ -1,26 +1,25 @@
 [project]
 name = "google-calendar-mcp"
 version = "0.1.0"
-description = "google Calendar MCP server"
+description = "Remote Google Calendar MCP server"
 readme = "README.md"
 requires-python = ">=3.13"
+
 dependencies = [
-    "google-api-python-client>=2.201.0",
-    "google-auth-httplib2>=0.4.4",
-    "google-auth-oauthlib>=1.5.0",
-    "python-dateutil>=3.0.0",
-    "tzlocal>=5.4.5",
-    "pydantic>=2.14.2",
     "fastmcp==4.2.6",
-    "py-key-value-aio[postgresql,wrappers-encryption]==0.4.6",
+    "google-api-python-client>=2.201.0",
+    "google-auth>=2.62.0",
+    "pydantic>=2.14.2",
+    "python-dateutil>=3.0.0",
     "python-dotenv>=1.2.4",
-    "pytest-asyncio==1.5.0",
+    "py-key-value-aio[postgresql,wrappers-encryption]==0.4.6",
 ]
 
 [dependency-groups]
 dev = [
-    "pytest",
-    "pytest-mock",
+    "pytest>=9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-mock>=3.17.0",
 ]
 
 [tool.pytest.ini_options]

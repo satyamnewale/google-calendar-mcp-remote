@@ -14,17 +14,6 @@ from fastmcp.exceptions import ToolError
 
 from errors.exceptions import (
     CalendarError,
-    EventNotFoundError,
-    EventAlreadyCancelledError,
-    EventConflictError,
-    ConfirmationRequiredError,
-    CalendarAuthenticationError,
-    CalendarPermissionError,
-    CalendarQuotaExceededError,
-    CalendarServiceUnavailableError,
-    CalendarNetworkError,
-    CalendarConcurrencyError,
-    CalendarResultLimitExceededError,
 )
 
 logger = logging.getLogger("google_calendar_mcp")
@@ -257,18 +246,6 @@ def handle_error(exc: Exception) -> str:
             code="AUTHENTICATION_REQUIRED",
             message="Google Calendar authentication is missing or unavailable.",
             action="Reconnect the Google account and authorize access before retrying.",
-        )
-
-    if isinstance(exc, FileNotFoundError):
-        logger.error("Required OAuth configuration file is missing.")
-
-        return create_error_response(
-            code="OAUTH_CONFIGURATION_MISSING",
-            message="The Google OAuth client credentials file is missing.",
-            action=(
-                "Configure the Google OAuth client credentials "
-                "for this server instance."
-            ),
         )
 
     if isinstance(exc, (ConnectionError, TimeoutError, OSError)):

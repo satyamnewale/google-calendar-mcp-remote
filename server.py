@@ -34,7 +34,6 @@ from services.calendar_service import list_calendars
 
 from utils.datetime_utils import (
     parse_datetime,
-    parse_date,
     parse_date_or_datetime,
     resolve_date_expression,
     get_timezone,
