@@ -8,26 +8,42 @@ def get_calendar_timezone(
     calendar_id: str = CALENDAR_ID,
 ) -> ZoneInfo:
     """
-    Get the timezone configured for the authenticated user's calendar.
+    Get the authenticated user's Google Calendar timezone preference.
 
-    Uses GOOGLE_CALENDAR_TIMEZONE as a fallback only when Google
-    does not return a calendar timezone.
+    Priority:
+    1. User's Google Calendar timezone setting.
+    2. Selected calendar timezone.
+    3. Configured fallback timezone.
     """
 
     service = get_calendar_service()
 
-    calendar = (
-        service.calendarList()
-        .get(calendarId=calendar_id)
+    # 1. Read the authenticated user's timezone preference.
+    settings = (
+        service.settings()
+        .get(setting="timezone")
         .execute()
     )
 
-    timezone_name = calendar.get("timeZone") or TIMEZONE
+    timezone_name = settings.get("value")
+
+    # 2. Fall back to the selected calendar's timezone.
+    if not timezone_name:
+        calendar = (
+            service.calendarList()
+            .get(calendarId=calendar_id)
+            .execute()
+        )
+
+        timezone_name = calendar.get("timeZone")
+
+    # 3. Fall back to application configuration.
+    timezone_name = timezone_name or TIMEZONE
 
     try:
         return ZoneInfo(timezone_name)
 
     except ZoneInfoNotFoundError as exc:
         raise RuntimeError(
-            f"Google Calendar returned an invalid timezone: {timezone_name}"
+            f"Invalid Google Calendar timezone: {timezone_name}"
         ) from exc
