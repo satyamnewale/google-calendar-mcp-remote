@@ -79,7 +79,6 @@ mcp = FastMCP(
 # 1. CREATE CALENDAR EVENT
 # ==================================================
 
-
 @mcp.tool()
 @handle_tool_errors
 @with_calendar_timezone

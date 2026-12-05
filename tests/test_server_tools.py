@@ -35,6 +35,7 @@ def test_server_has_expected_tools():
         "check_calendar_availability",
         "suggest_available_slots",
         "get_calendar_list",
+        "test_google_timezone"
     }
 
     result = server.mcp.list_tools()

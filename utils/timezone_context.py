@@ -2,12 +2,12 @@ from contextvars import ContextVar
 from functools import wraps
 from zoneinfo import ZoneInfo
 from services.timezone_service import get_calendar_timezone
+from fastmcp.server.dependencies import get_access_token
 
 _ACTIVE_TIMEZONE: ContextVar[ZoneInfo | None] = ContextVar(
     "active_calendar_timezone",
     default=None,
 )
-
 
 def get_active_timezone() -> ZoneInfo | None:
     """Return the timezone active for the current tool request."""
@@ -26,8 +26,6 @@ def with_calendar_timezone(func):
     @wraps(func)
     def wrapper(*args, **kwargs):
         try:
-            from fastmcp.server.dependencies import get_access_token
-
             access_token = get_access_token()
 
         except Exception:
