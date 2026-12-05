@@ -1264,6 +1264,33 @@ IMPORTANT:
         for calendar in calendars
     ]
 
+@mcp.tool()
+@handle_tool_errors
+def test_google_timezone(
+    calendar_id: str = "primary",
+) -> dict:
+    """
+    Retrieve the timezone configured for a specific Google Calendar.
+
+    Defaults to the authenticated user's primary calendar.
+    """
+
+    from auth.google_auth import get_calendar_service
+
+    service = get_calendar_service()
+
+    calendar = (
+        service.calendarList()
+        .get(calendarId=calendar_id)
+        .execute()
+    )
+
+    return {
+        "calendar_id": calendar.get("id"),
+        "calendar_name": calendar.get("summary"),
+        "calendar_timezone": calendar.get("timeZone"),
+    }
+
 # ==================================================
 # SERVER ENTRY POINT
 # ==================================================
