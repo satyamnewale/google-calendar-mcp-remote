@@ -27,7 +27,8 @@ def test_create_timed_event_builds_google_event_body(monkeypatch):
     assert body["summary"] == "Team Meeting"
     assert body["start"]["dateTime"]
     assert body["end"]["dateTime"]
-    assert body["start"]["timeZone"] == event_service.TIMEZONE
+    assert body["start"]["timeZone"] == event_service.get_timezone().key
+    assert body["end"]["timeZone"] == event_service.get_timezone().key
 
 @pytest.mark.services
 def test_create_all_day_event(monkeypatch):

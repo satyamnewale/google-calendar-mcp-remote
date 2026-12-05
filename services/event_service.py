@@ -16,13 +16,12 @@ from utils.validators import (
     validate_reminder,
 )
 
-from utils.datetime_utils import to_rfc3339
+from utils.datetime_utils import to_rfc3339, get_timezone
 from utils.recurrence_utils import validate_recurrence_rule
 
 from config.settings import (
     DEFAULT_EVENT_DURATION_MINUTES,
     DEFAULT_REMINDER_MINUTES,
-    TIMEZONE,
 )
 
 from errors.exceptions import (
@@ -74,12 +73,12 @@ def create_event(
 
         event_start = {
             "dateTime": to_rfc3339(start),
-            "timeZone": TIMEZONE,
+            "timeZone": get_timezone().key,
         }
 
         event_end = {
             "dateTime": to_rfc3339(end),
-            "timeZone": TIMEZONE,
+            "timeZone": get_timezone().key,
         }
 
     event_body = {
@@ -258,11 +257,11 @@ def postpone_event(
         updates = {
             "start": {
                 "dateTime": to_rfc3339(new_start),
-                "timeZone": TIMEZONE,
+                "timeZone": get_timezone().key,
             },
             "end": {
                 "dateTime": to_rfc3339(new_end),
-                "timeZone": TIMEZONE,
+                "timeZone": get_timezone().key,
             },
         }
 

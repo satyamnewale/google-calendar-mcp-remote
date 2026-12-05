@@ -1,9 +1,9 @@
 from datetime import datetime, timedelta, time as datetime_time
 
 from auth.google_auth import get_calendar_service
-from config.settings import CALENDAR_ID, TIMEZONE
+from config.settings import CALENDAR_ID
 
-from utils.datetime_utils import to_rfc3339
+from utils.datetime_utils import to_rfc3339, get_timezone
 from utils.validators import (
     validate_time_range,
 )
@@ -21,7 +21,7 @@ def check_availability(
     body = {
         "timeMin": to_rfc3339(start_date),
         "timeMax": to_rfc3339(end_date),
-        "timeZone": TIMEZONE,
+        "timeZone": get_timezone().key,
         "items": [{"id": calendar_id}],
     }
 

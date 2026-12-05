@@ -5,6 +5,7 @@ from dateutil import parser as date_parser
 import re
 
 from config.settings import TIMEZONE, WEEK_START_DAY
+from utils.timezone_context import get_active_timezone
 
 # ==================================================
 # CALENDAR EVENT SEARCH RANGE
@@ -24,7 +25,18 @@ _SEARCH_TIME_PATTERN = re.compile(
 )
 
 def get_timezone() -> ZoneInfo:
-    """Return the configured local timezone."""
+    """
+    Return the timezone for the current authenticated calendar request.
+
+    Falls back to GOOGLE_CALENDAR_TIMEZONE when no request timezone
+    has been established.
+    """
+
+    active_timezone = get_active_timezone()
+
+    if active_timezone is not None:
+        return active_timezone
+
     return ZoneInfo(TIMEZONE)
 
 

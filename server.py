@@ -2,7 +2,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Annotated, Literal
 
 from contextlib import asynccontextmanager
-
+from utils.timezone_context import with_calendar_timezone
 import os
 
 from auth.oauth_provider import (
@@ -82,6 +82,7 @@ mcp = FastMCP(
 
 @mcp.tool()
 @handle_tool_errors
+@with_calendar_timezone
 def create_calendar_event(
     title: Annotated[
         str,
@@ -667,6 +668,7 @@ IMPORTANT:
 
 @mcp.tool()
 @handle_tool_errors
+@with_calendar_timezone
 def postpone_calendar_event(
     event_id: Annotated[
         str,
@@ -780,6 +782,7 @@ IMPORTANT:
 
 @mcp.tool()
 @handle_tool_errors
+@with_calendar_timezone
 def find_calendar_events(
     start: Annotated[
         str,
@@ -863,6 +866,7 @@ IMPORTANT:
 
 @mcp.tool()
 @handle_tool_errors
+@with_calendar_timezone
 def find_similar_calendar_events(
     title: Annotated[
         str,
@@ -944,6 +948,7 @@ IMPORTANT:
 
 @mcp.tool()
 @handle_tool_errors
+@with_calendar_timezone
 def get_calendar_overview(
     period: Annotated[
         Literal["day", "week", "month"],
@@ -1010,6 +1015,7 @@ IMPORTANT:
 
 @mcp.tool()
 @handle_tool_errors
+@with_calendar_timezone
 def check_calendar_availability(
     start: Annotated[
         str,
@@ -1077,6 +1083,7 @@ IMPORTANT:
 
 @mcp.tool()
 @handle_tool_errors
+@with_calendar_timezone
 def suggest_available_slots(
     start: Annotated[
         str,
