@@ -1,4 +1,3 @@
-
 import importlib
 from unittest.mock import MagicMock
 
@@ -43,10 +42,7 @@ def test_google_oauth_provider_configuration(monkeypatch):
         mock_storage_factory.assert_called_once_with()
 
         assert provider.postgres_store is expected_store
-        assert (
-            provider.encrypted_oauth_storage
-            is expected_encrypted_storage
-        )
+        assert provider.encrypted_oauth_storage is expected_encrypted_storage
 
         assert provider.MCP_BASE_URL == "http://localhost:8000"
 
@@ -55,6 +51,7 @@ def test_google_oauth_provider_configuration(monkeypatch):
             "https://www.googleapis.com/auth/calendar.events",
             "https://www.googleapis.com/auth/calendar.events.freebusy",
             "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+            "https://www.googleapis.com/auth/calendar.settings.readonly",
         ]
 
         assert provider.google_auth_provider is not None
