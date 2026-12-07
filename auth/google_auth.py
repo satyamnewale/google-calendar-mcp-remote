@@ -4,12 +4,12 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
 
-def get_calendar_credentials() -> Credentials:
+async def get_calendar_credentials() -> Credentials:
     """
     Retrieve the authenticated user's Google access token
     from the current FastMCP request.
     """
-    access_token = get_access_token()
+    access_token = await get_access_token()
 
     if access_token is None or not access_token.token:
         raise PermissionError(
@@ -17,21 +17,21 @@ def get_calendar_credentials() -> Credentials:
             "Please authorize your Google account first."
         )
 
-    return Credentials(
+    return await Credentials(
         token=access_token.token,
         token_uri="https://oauth2.googleapis.com/token",
     )
 
 
-def get_calendar_service():
+async def get_calendar_service():
     """
     Create a Google Calendar API client for the authenticated user.
     A new client is created for every call to prevent credentials
     from being shared between users.
     """
-    credentials = get_calendar_credentials()
+    credentials = await get_calendar_credentials()
 
-    return build(
+    return await build(
         "calendar",
         "v3",
         credentials=credentials,

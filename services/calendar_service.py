@@ -15,14 +15,14 @@ from errors.exceptions import (
 )
 
 
-def list_calendars():
+async def list_calendars():
     """
     Retrieve all calendars accessible to the authenticated user.
 
     Google Calendar returns calendar lists in pages. Follow the
     nextPageToken until all accessible calendars have been retrieved.
     """
-    service = get_calendar_service()
+    service = await get_calendar_service()
 
     calendars = []
     page_token = None
@@ -53,8 +53,8 @@ def list_calendars():
     return calendars
 
 
-def get_event_by_id(event_id: str, calendar_id=CALENDAR_ID):
-    service = get_calendar_service()
+async def get_event_by_id(event_id: str, calendar_id=CALENDAR_ID):
+    service = await get_calendar_service()
 
     return service.events().get(
         calendarId=calendar_id,
@@ -62,7 +62,7 @@ def get_event_by_id(event_id: str, calendar_id=CALENDAR_ID):
     ).execute()
 
 
-def list_events_in_range(
+async def list_events_in_range(
     start_date: datetime,
     end_date: datetime,
     calendar_id=CALENDAR_ID,
@@ -100,7 +100,7 @@ def list_events_in_range(
             f"max_results must be between 1 and {MAX_RESULTS_LIMIT}."
         )
 
-    service = get_calendar_service()
+    service = await get_calendar_service()
 
     events = []
     page_token = None
@@ -139,11 +139,11 @@ def list_events_in_range(
     return events
 
 
-def insert_calendar_event(
+async def insert_calendar_event(
     event_body: dict,
     calendar_id=CALENDAR_ID,
 ):
-    service = get_calendar_service()
+    service = await get_calendar_service()
 
     return service.events().insert(
         calendarId=calendar_id,
@@ -151,7 +151,7 @@ def insert_calendar_event(
     ).execute()
 
 
-def update_calendar_event(
+async def update_calendar_event(
     event_id: str,
     updates: dict,
     calendar_id=CALENDAR_ID,
@@ -163,7 +163,7 @@ def update_calendar_event(
     Uses the event ETag to prevent overwriting changes made
     by another client after the GET operation.
     """
-    service = get_calendar_service()
+    service = await get_calendar_service()
 
     if existing_event is None:
         existing_event = service.events().get(
@@ -193,7 +193,7 @@ def update_calendar_event(
     return request.execute()
 
 
-def delete_calendar_event(
+async def delete_calendar_event(
     event_id: str,
     calendar_id=CALENDAR_ID,
     existing_event: dict | None = None,
@@ -201,7 +201,7 @@ def delete_calendar_event(
     """
     Delete an event only if it has not changed since retrieval.
     """
-    service = get_calendar_service()
+    service = await get_calendar_service()
 
     if existing_event is None:
         existing_event = service.events().get(

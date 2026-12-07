@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta, time as datetime_time
-
 from auth.google_auth import get_calendar_service
 from config.settings import CALENDAR_ID
 
@@ -8,15 +7,14 @@ from utils.validators import (
     validate_time_range,
 )
 
-
-def check_availability(
+async def check_availability(
     start_date: datetime,
     end_date: datetime,
     calendar_id: str = CALENDAR_ID,
 ):
     validate_time_range(start_date, end_date)
 
-    service = get_calendar_service()
+    service = await get_calendar_service()
 
     body = {
         "timeMin": to_rfc3339(start_date),
@@ -41,11 +39,11 @@ def check_availability(
     }
 
 
-def find_conflicts(
+async def find_conflicts(
     start_date: datetime,
     end_date: datetime,
 ):
-    result = check_availability(start_date, end_date)
+    result = await check_availability(start_date, end_date)
     return result["busy_periods"]
 
 
@@ -156,7 +154,7 @@ def _build_search_windows(
     return windows
 
 
-def get_available_slots(
+async def get_available_slots(
     start_date: datetime,
     end_date: datetime,
     duration_minutes: int = 60,
@@ -230,7 +228,7 @@ def get_available_slots(
         if workday_end <= workday_start:
             raise ValueError("Working-hours end must be later than start.")
 
-    busy_periods = find_conflicts(start_date, end_date)
+    busy_periods =await find_conflicts(start_date, end_date)
     timezone = start_date.tzinfo
     busy = []
 

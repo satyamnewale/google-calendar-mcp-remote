@@ -13,6 +13,7 @@ dependencies = [
     "python-dateutil>=3.0.0",
     "python-dotenv>=1.2.4",
     "py-key-value-aio[postgresql,wrappers-encryption]==0.4.6",
+    "asyncio>=4.0.0",
 ]
 
 [dependency-groups]
