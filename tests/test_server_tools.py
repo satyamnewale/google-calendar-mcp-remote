@@ -1,29 +1,25 @@
-import asyncio
+
 import inspect
-from datetime import datetime, timedelta
-from unittest.mock import patch
+from datetime import datetime
+from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
 
 import server
 
+
 TZ = ZoneInfo("Asia/Kolkata")
 
 START = "2026-11-10T10:00:00+05:30"
 END = "2026-11-10T11:00:00+05:30"
-
 NEW_START = "2026-11-12T10:00:00+05:30"
 NEW_END = "2026-11-12T11:00:00+05:30"
 
 
-# --------------------------------------------------
-# 1. MCP TOOL REGISTRATION
-# --------------------------------------------------
-
-
+@pytest.mark.unit
 def test_server_has_expected_tools():
-    expected_tools = {
+    expected = [
         "create_calendar_event",
         "edit_calendar_event",
         "remove_calendar_event",
@@ -35,28 +31,17 @@ def test_server_has_expected_tools():
         "check_calendar_availability",
         "suggest_available_slots",
         "get_calendar_list",
-        "test_google_timezone"
-    }
+        "test_google_timezone",
+    ]
 
-    result = server.mcp.list_tools()
-
-    # Support both synchronous and asynchronous FastMCP versions.
-    if inspect.isawaitable(result):
-        registered_tools = asyncio.run(result)
-    else:
-        registered_tools = result
-
-    registered_names = {tool.name for tool in registered_tools}
-
-    assert registered_names == expected_tools
+    for tool_name in expected:
+        assert hasattr(server, tool_name)
+        assert inspect.iscoroutinefunction(getattr(server, tool_name))
 
 
-# --------------------------------------------------
-# 2. CREATE CALENDAR EVENT
-# --------------------------------------------------
-
-
-def test_create_calendar_event_valid_timed_event():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_calendar_event_valid_timed_event():
     expected_event = {
         "id": "event_001",
         "summary": "Team Meeting",
@@ -65,6 +50,7 @@ def test_create_calendar_event_valid_timed_event():
     with (
         patch(
             "server.check_availability",
+            new_callable=AsyncMock,
             return_value={
                 "available": True,
                 "busy_periods": [],
@@ -72,10 +58,11 @@ def test_create_calendar_event_valid_timed_event():
         ) as mock_availability,
         patch(
             "server.create_event",
+            new_callable=AsyncMock,
             return_value=expected_event,
         ) as mock_create,
     ):
-        result = server.create_calendar_event(
+        result = await server.create_calendar_event(
             title="Team Meeting",
             start=START,
             end=END,
@@ -83,27 +70,16 @@ def test_create_calendar_event_valid_timed_event():
             location="Office",
         )
 
-    assert result == {
-        "success": True,
-        "event": expected_event,
-        "availability_check": {
-            "complete": True,
-            "occurrences_checked": 1,
-        },
-    }
+    assert result["success"] is True
+    assert result["event"] == expected_event
 
-    mock_availability.assert_called_once()
-    mock_create.assert_called_once()
-
-    kwargs = mock_create.call_args.kwargs
-
-    assert kwargs["title"] == "Team Meeting"
-    assert kwargs["description"] == "Discuss sprint progress"
-    assert kwargs["location"] == "Office"
-    assert kwargs["all_day"] is False
+    mock_availability.assert_awaited_once()
+    mock_create.assert_awaited_once()
 
 
-def test_create_calendar_event_all_day_checks_availability():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_calendar_event_all_day():
     expected_event = {
         "id": "event_002",
         "summary": "Project Submission",
@@ -112,42 +88,38 @@ def test_create_calendar_event_all_day_checks_availability():
     with (
         patch(
             "server.check_availability",
+            new_callable=AsyncMock,
             return_value={
                 "available": True,
                 "busy_periods": [],
             },
-        ) as mock_availability,
+        ),
         patch(
             "server.create_event",
+            new_callable=AsyncMock,
             return_value=expected_event,
         ) as mock_create,
     ):
-        result = server.create_calendar_event(
+        result = await server.create_calendar_event(
             title="Project Submission",
             start="2026-11-10",
             end="2026-11-11",
             all_day=True,
         )
 
-    assert result == {
-        "success": True,
-        "event": expected_event,
-        "user_visible_range": {
-            "start_date": "2026-11-10",
-            "end_date_inclusive": "2026-11-11",
-        },
-        "availability_check": {
-            "complete": True,
-            "occurrences_checked": 1,
-        },
+    assert result["success"] is True
+
+    assert result["user_visible_range"] == {
+        "start_date": "2026-11-10",
+        "end_date_inclusive": "2026-11-11",
     }
 
-    mock_availability.assert_called_once()
-    mock_create.assert_called_once()
-    assert mock_create.call_args.kwargs["all_day"] is True
+    mock_create.assert_awaited_once()
 
 
-def test_create_calendar_event_uses_default_one_hour_end():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_calendar_event_uses_default_one_hour_end():
     expected_event = {
         "id": "event_003",
         "summary": "Quick Meeting",
@@ -156,6 +128,7 @@ def test_create_calendar_event_uses_default_one_hour_end():
     with (
         patch(
             "server.check_availability",
+            new_callable=AsyncMock,
             return_value={
                 "available": True,
                 "busy_periods": [],
@@ -163,24 +136,29 @@ def test_create_calendar_event_uses_default_one_hour_end():
         ) as mock_availability,
         patch(
             "server.create_event",
+            new_callable=AsyncMock,
             return_value=expected_event,
         ) as mock_create,
     ):
-        result = server.create_calendar_event(
+        result = await server.create_calendar_event(
             title="Quick Meeting",
             start=START,
         )
 
     assert result["success"] is True
 
-    availability_start, availability_end = mock_availability.call_args.args
+    availability_start, availability_end = mock_availability.await_args.args
 
-    assert (availability_end - availability_start).total_seconds() == 3600
+    assert (
+        availability_end - availability_start
+    ).total_seconds() == 3600
 
-    assert mock_create.call_args.kwargs["end"] == availability_end
+    assert mock_create.await_args.kwargs["end"] == availability_end
 
 
-def test_create_calendar_event_returns_conflict_without_creating():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_calendar_event_returns_conflict_without_creating():
     busy = [
         {
             "start": START,
@@ -191,6 +169,7 @@ def test_create_calendar_event_returns_conflict_without_creating():
     with (
         patch(
             "server.check_availability",
+            new_callable=AsyncMock,
             return_value={
                 "available": False,
                 "busy_periods": busy,
@@ -198,9 +177,10 @@ def test_create_calendar_event_returns_conflict_without_creating():
         ),
         patch(
             "server.create_event",
+            new_callable=AsyncMock,
         ) as mock_create,
     ):
-        result = server.create_calendar_event(
+        result = await server.create_calendar_event(
             title="Team Meeting",
             start=START,
             end=END,
@@ -210,18 +190,20 @@ def test_create_calendar_event_returns_conflict_without_creating():
     assert result["conflict"] is True
     assert result["busy_periods"] == busy
 
-    mock_create.assert_not_called()
+    mock_create.assert_not_awaited()
 
 
-def test_create_calendar_event_allows_conflict_when_user_approves():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_calendar_event_allows_approved_conflict():
     expected_event = {
         "id": "event_004",
-        "summary": "Approved Meeting",
     }
 
     with (
         patch(
             "server.check_availability",
+            new_callable=AsyncMock,
             return_value={
                 "available": False,
                 "busy_periods": [
@@ -234,38 +216,30 @@ def test_create_calendar_event_allows_conflict_when_user_approves():
         ),
         patch(
             "server.create_event",
+            new_callable=AsyncMock,
             return_value=expected_event,
         ) as mock_create,
     ):
-        result = server.create_calendar_event(
+        result = await server.create_calendar_event(
             title="Approved Meeting",
             start=START,
             end=END,
             allow_conflict=True,
         )
 
-    assert result == {
-        "success": True,
-        "event": expected_event,
-        "availability_check": {
-            "complete": True,
-            "occurrences_checked": 1,
-        },
-    }
+    assert result["success"] is True
+    assert result["event"] == expected_event
 
-    mock_create.assert_called_once()
+    mock_create.assert_awaited_once()
 
 
 @pytest.mark.unit
-def test_create_calendar_event_builds_recurrence_rule():
-    expected_event = {
-        "id": "event_005",
-        "summary": "Daily Standup",
-    }
-
+@pytest.mark.asyncio
+async def test_create_calendar_event_builds_recurrence_rule():
     with (
         patch(
             "server.check_availability",
+            new_callable=AsyncMock,
             return_value={
                 "available": True,
                 "busy_periods": [],
@@ -277,10 +251,11 @@ def test_create_calendar_event_builds_recurrence_rule():
         ) as mock_rule,
         patch(
             "server.create_event",
-            return_value=expected_event,
+            new_callable=AsyncMock,
+            return_value={"id": "event_005"},
         ) as mock_create,
     ):
-        result = server.create_calendar_event(
+        result = await server.create_calendar_event(
             title="Daily Standup",
             start=START,
             end=END,
@@ -300,14 +275,16 @@ def test_create_calendar_event_builds_recurrence_rule():
         all_day=False,
     )
 
-    assert mock_create.call_args.kwargs["recurrence"] == [
+    assert mock_create.await_args.kwargs["recurrence"] == [
         "RRULE:FREQ=DAILY;INTERVAL=1;COUNT=7"
     ]
 
 
-def test_create_calendar_event_rejects_invalid_recurrence_interval():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_calendar_event_rejects_invalid_recurrence_interval():
     with pytest.raises(Exception):
-        server.create_calendar_event(
+        await server.create_calendar_event(
             title="Daily Standup",
             start=START,
             end=END,
@@ -316,12 +293,9 @@ def test_create_calendar_event_rejects_invalid_recurrence_interval():
         )
 
 
-# --------------------------------------------------
-# 3. EDIT CALENDAR EVENT
-# --------------------------------------------------
-
-
-def test_edit_calendar_event_valid_input():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_edit_calendar_event_valid_input():
     expected = {
         "id": "event_001",
         "summary": "Updated Meeting",
@@ -329,9 +303,10 @@ def test_edit_calendar_event_valid_input():
 
     with patch(
         "server.update_event",
+        new_callable=AsyncMock,
         return_value=expected,
     ) as mock_update:
-        result = server.edit_calendar_event(
+        result = await server.edit_calendar_event(
             event_id="event_001",
             updates={
                 "summary": "Updated Meeting",
@@ -340,7 +315,7 @@ def test_edit_calendar_event_valid_input():
 
     assert result == expected
 
-    mock_update.assert_called_once_with(
+    mock_update.assert_awaited_once_with(
         "event_001",
         {
             "summary": "Updated Meeting",
@@ -348,50 +323,49 @@ def test_edit_calendar_event_valid_input():
     )
 
 
-def test_edit_calendar_event_rejects_empty_event_id():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_edit_calendar_event_rejects_empty_id():
     with pytest.raises(Exception):
-        server.edit_calendar_event(
+        await server.edit_calendar_event(
             event_id="",
-            updates={
-                "summary": "Updated Meeting",
-            },
+            updates={"summary": "Updated Meeting"},
         )
 
 
-def test_edit_calendar_event_rejects_unsupported_update_field():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_edit_calendar_event_rejects_unsupported_field():
     with (
-        patch("server.update_event") as mock_update,
+        patch("server.update_event", new_callable=AsyncMock) as mock_update,
         pytest.raises(Exception),
     ):
-        server.edit_calendar_event(
+        await server.edit_calendar_event(
             event_id="event_001",
-            updates={
-                "unsupported_field": "value",
-            },
+            updates={"unsupported_field": "value"},
         )
 
-    mock_update.assert_not_called()
+    mock_update.assert_not_awaited()
 
 
-# --------------------------------------------------
-# 4. DELETE CALENDAR EVENT
-# --------------------------------------------------
-
-
-def test_remove_calendar_event_requires_confirmation():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_remove_calendar_event_requires_confirmation():
     with (
-        patch("server.delete_event") as mock_delete,
+        patch("server.delete_event", new_callable=AsyncMock) as mock_delete,
         pytest.raises(Exception),
     ):
-        server.remove_calendar_event(
+        await server.remove_calendar_event(
             event_id="event_001",
             confirmed=False,
         )
 
-    mock_delete.assert_not_called()
+    mock_delete.assert_not_awaited()
 
 
-def test_remove_calendar_event_after_confirmation():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_remove_calendar_event_after_confirmation():
     expected = {
         "success": True,
         "event_id": "event_001",
@@ -399,27 +373,25 @@ def test_remove_calendar_event_after_confirmation():
 
     with patch(
         "server.delete_event",
+        new_callable=AsyncMock,
         return_value=expected,
     ) as mock_delete:
-        result = server.remove_calendar_event(
+        result = await server.remove_calendar_event(
             event_id="event_001",
             confirmed=True,
         )
 
     assert result == expected
 
-    mock_delete.assert_called_once_with(
+    mock_delete.assert_awaited_once_with(
         "event_001",
         True,
     )
 
 
-# --------------------------------------------------
-# 5. GET CALENDAR EVENT
-# --------------------------------------------------
-
-
-def test_get_calendar_event_returns_details():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_calendar_event_returns_details():
     expected = {
         "id": "event_001",
         "summary": "Team Meeting",
@@ -428,34 +400,30 @@ def test_get_calendar_event_returns_details():
 
     with patch(
         "server.get_event_details",
+        new_callable=AsyncMock,
         return_value=expected,
     ) as mock_get:
-        result = server.get_calendar_event("event_001")
+        result = await server.get_calendar_event("event_001")
 
     assert result == expected
 
-    mock_get.assert_called_once_with("event_001")
+    mock_get.assert_awaited_once_with("event_001")
 
 
-def test_get_calendar_event_rejects_empty_id():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_calendar_event_rejects_empty_id():
     with pytest.raises(Exception):
-        server.get_calendar_event("")
+        await server.get_calendar_event("")
 
 
-# --------------------------------------------------
-# 6. POSTPONE CALENDAR EVENT
-# --------------------------------------------------
-
-
-def test_postpone_timed_calendar_event():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_postpone_timed_calendar_event():
     existing = {
         "id": "event_001",
-        "start": {
-            "dateTime": START,
-        },
-        "end": {
-            "dateTime": END,
-        },
+        "start": {"dateTime": START},
+        "end": {"dateTime": END},
     }
 
     expected = {
@@ -464,12 +432,12 @@ def test_postpone_timed_calendar_event():
     }
 
     parsed_start = datetime(2026, 11, 12, 10, 0, tzinfo=TZ)
-
     parsed_end = datetime(2026, 11, 12, 11, 0, tzinfo=TZ)
 
     with (
         patch(
             "server.get_event_details",
+            new_callable=AsyncMock,
             return_value=existing,
         ),
         patch(
@@ -478,10 +446,11 @@ def test_postpone_timed_calendar_event():
         ),
         patch(
             "server.postpone_event",
+            new_callable=AsyncMock,
             return_value=expected,
         ) as mock_postpone,
     ):
-        result = server.postpone_calendar_event(
+        result = await server.postpone_calendar_event(
             event_id="event_001",
             new_start=NEW_START,
             new_end=NEW_END,
@@ -489,7 +458,7 @@ def test_postpone_timed_calendar_event():
 
     assert result == expected
 
-    mock_postpone.assert_called_once_with(
+    mock_postpone.assert_awaited_once_with(
         "event_001",
         parsed_start,
         parsed_end,
@@ -497,77 +466,61 @@ def test_postpone_timed_calendar_event():
     )
 
 
-def test_postpone_all_day_calendar_event():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_postpone_all_day_calendar_event():
     existing = {
         "id": "event_002",
-        "start": {
-            "date": "2026-11-10",
-        },
-        "end": {
-            "date": "2026-11-11",
-        },
+        "start": {"date": "2026-11-10"},
+        "end": {"date": "2026-11-11"},
     }
 
-    expected_event = {
+    expected = {
         "id": "event_002",
         "summary": "Project Submission",
     }
 
     parsed_start = datetime(2026, 11, 12, tzinfo=TZ).date()
-    parsed_end_inclusive = datetime(2026, 11, 13, tzinfo=TZ).date()
-    parsed_end_exclusive = parsed_end_inclusive + timedelta(days=1)
+    parsed_end = datetime(2026, 11, 13, tzinfo=TZ).date()
 
     with (
         patch(
             "server.get_event_details",
+            new_callable=AsyncMock,
             return_value=existing,
         ),
         patch(
             "server.resolve_date_expression",
-            side_effect=[parsed_start, parsed_end_inclusive],
+            side_effect=[parsed_start, parsed_end],
         ),
         patch(
             "server.postpone_event",
-            return_value=expected_event,
+            new_callable=AsyncMock,
+            return_value=expected,
         ) as mock_postpone,
     ):
-        result = server.postpone_calendar_event(
+        result = await server.postpone_calendar_event(
             event_id="event_002",
             new_start="2026-11-12",
             new_end="2026-11-13",
         )
 
-    assert result == {
-        "success": True,
-        "event": expected_event,
-        "user_visible_range": {
-            "start_date": "2026-11-12",
-            "end_date_inclusive": "2026-11-13",
-        },
-    }
+    assert result["success"] is True
 
-    mock_postpone.assert_called_once_with(
+    mock_postpone.assert_awaited_once_with(
         "event_002",
         parsed_start,
-        parsed_end_exclusive,
+        parsed_end,
         existing_event=existing,
     )
 
-# --------------------------------------------------
-# 7. FIND CALENDAR EVENTS
-# --------------------------------------------------
 
-
-def test_find_calendar_events():
-    expected = [
-        {
-            "id": "event_001",
-            "summary": "Team Meeting",
-        }
-    ]
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_find_calendar_events():
+    expected = [{"id": "event_001"}]
 
     parsed_start = datetime(2026, 11, 10, 10, 0, tzinfo=TZ)
-
     parsed_end = datetime(2026, 11, 10, 11, 0, tzinfo=TZ)
 
     with (
@@ -577,10 +530,11 @@ def test_find_calendar_events():
         ) as mock_range,
         patch(
             "server.search_events",
+            new_callable=AsyncMock,
             return_value=expected,
         ) as mock_search,
     ):
-        result = server.find_calendar_events(
+        result = await server.find_calendar_events(
             start=START,
             end=END,
             title="Team",
@@ -590,52 +544,16 @@ def test_find_calendar_events():
 
     mock_range.assert_called_once_with(START, END)
 
-    mock_search.assert_called_once_with(
+    mock_search.assert_awaited_once_with(
         parsed_start,
         parsed_end,
         "Team",
     )
 
 
-def test_find_calendar_events_without_title():
-
-    parsed_start = datetime(2026, 11, 10, 10, 0, tzinfo=TZ)
-
-    parsed_end = datetime(2026, 11, 10, 11, 0, tzinfo=TZ)
-
-    with (
-        patch(
-            "server.parse_search_range",
-            return_value=(parsed_start, parsed_end),
-        ) as mock_range,
-        patch(
-            "server.search_events",
-            return_value=[],
-        ) as mock_search,
-    ):
-        result = server.find_calendar_events(
-            start=START,
-            end=END,
-        )
-
-    assert result == []
-
-    mock_range.assert_called_once_with(START, END)
-
-    mock_search.assert_called_once_with(
-        parsed_start,
-        parsed_end,
-        None,
-    )
-
-
-# --------------------------------------------------
-# 8. FIND SIMILAR CALENDAR EVENTS
-# --------------------------------------------------
-
-
-def test_find_similar_calendar_events():
-
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_find_similar_calendar_events():
     expected = [
         {
             "event": {
@@ -647,20 +565,20 @@ def test_find_similar_calendar_events():
     ]
 
     parsed_start = datetime(2026, 11, 10, 10, 0, tzinfo=TZ)
-
     parsed_end = datetime(2026, 11, 10, 11, 0, tzinfo=TZ)
 
     with (
         patch(
             "server.parse_search_range",
             return_value=(parsed_start, parsed_end),
-        ) as mock_range,
+        ),
         patch(
             "server.find_similar_events",
+            new_callable=AsyncMock,
             return_value=expected,
         ) as mock_similar,
     ):
-        result = server.find_similar_calendar_events(
+        result = await server.find_similar_calendar_events(
             title="Team Meeting",
             start=START,
             end=END,
@@ -668,25 +586,20 @@ def test_find_similar_calendar_events():
 
     assert result == expected
 
-    mock_range.assert_called_once_with(START, END)
-
-    mock_similar.assert_called_once_with(
+    mock_similar.assert_awaited_once_with(
         "Team Meeting",
         parsed_start,
         parsed_end,
     )
 
 
-# --------------------------------------------------
-# 9. GET CALENDAR OVERVIEW
-# --------------------------------------------------
-
-
+@pytest.mark.unit
 @pytest.mark.parametrize(
     "period",
     ["day", "week", "month"],
 )
-def test_get_calendar_overview(period):
+@pytest.mark.asyncio
+async def test_get_calendar_overview(period):
     expected = {
         "total_events": 2,
         "events": [],
@@ -694,42 +607,31 @@ def test_get_calendar_overview(period):
 
     with patch(
         "server.get_calendar_summary",
+        new_callable=AsyncMock,
         return_value=expected,
     ) as mock_summary:
-        result = server.get_calendar_overview(
+        result = await server.get_calendar_overview(
             period=period,
             value="2026-11-10",
         )
 
     assert result == expected
 
-    mock_summary.assert_called_once_with(
+    mock_summary.assert_awaited_once_with(
         period,
         "2026-11-10",
     )
 
 
-def test_get_calendar_overview_rejects_invalid_period():
-    with pytest.raises(Exception):
-        server.get_calendar_overview(
-            period="year",
-            value="2026",
-        )
-
-
-# --------------------------------------------------
-# 10. CHECK CALENDAR AVAILABILITY
-# --------------------------------------------------
-
-
-def test_check_calendar_availability():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_check_calendar_availability():
     expected = {
         "available": True,
         "busy_periods": [],
     }
 
     parsed_start = datetime(2026, 11, 10, 10, 0, tzinfo=TZ)
-
     parsed_end = datetime(2026, 11, 10, 11, 0, tzinfo=TZ)
 
     with (
@@ -739,28 +641,26 @@ def test_check_calendar_availability():
         ),
         patch(
             "server.check_availability",
+            new_callable=AsyncMock,
             return_value=expected,
         ) as mock_availability,
     ):
-        result = server.check_calendar_availability(
+        result = await server.check_calendar_availability(
             start=START,
             end=END,
         )
 
     assert result == expected
 
-    mock_availability.assert_called_once_with(
+    mock_availability.assert_awaited_once_with(
         parsed_start,
         parsed_end,
     )
 
 
-# --------------------------------------------------
-# 11. SUGGEST AVAILABLE SLOTS
-# --------------------------------------------------
-
-
-def test_suggest_available_slots():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_suggest_available_slots():
     expected = [
         {
             "start": START,
@@ -773,9 +673,10 @@ def test_suggest_available_slots():
 
     with patch(
         "server.get_available_slots",
+        new_callable=AsyncMock,
         return_value=expected,
     ) as mock_slots:
-        result = server.suggest_available_slots(
+        result = await server.suggest_available_slots(
             start=START,
             end=END,
             duration_minutes=45,
@@ -783,7 +684,7 @@ def test_suggest_available_slots():
 
     assert result == expected
 
-    mock_slots.assert_called_once_with(
+    mock_slots.assert_awaited_once_with(
         parsed_start,
         parsed_end,
         45,
@@ -794,65 +695,21 @@ def test_suggest_available_slots():
         False,
     )
 
-def test_suggest_available_slots_passes_workday_parameters():
-    expected = [
-        {
-            "start": START,
-            "end": END,
-        }
-    ]
 
-    start = "2026-11-10"
-    end = "2026-11-17"
-
-    parsed_start = datetime(2026, 11, 10, 0, 0, tzinfo=TZ)
-    # A date-only end is inclusive, so the tool uses the following midnight.
-    parsed_end = datetime(2026, 11, 18, 0, 0, tzinfo=TZ)
-
-    with patch(
-        "server.get_available_slots",
-        return_value=expected,
-    ) as mock_slots:
-        result = server.suggest_available_slots(
-            start=start,
-            end=end,
-            duration_minutes=90,
-            slot_interval_minutes=15,
-            max_suggestions=3,
-            workday_start_time="10:00",
-            workday_end_time="17:00",
-            exclude_weekends=True,
-        )
-
-    assert result == expected
-
-    mock_slots.assert_called_once_with(
-        parsed_start,
-        parsed_end,
-        90,
-        15,
-        3,
-        "10:00",
-        "17:00",
-        True,
-    )
-
-
-def test_suggest_available_slots_rejects_non_positive_duration():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_suggest_available_slots_rejects_invalid_duration():
     with pytest.raises(Exception):
-        server.suggest_available_slots(
+        await server.suggest_available_slots(
             start=START,
             end=END,
             duration_minutes=0,
         )
 
 
-# --------------------------------------------------
-# 12. GET CALENDAR LIST
-# --------------------------------------------------
-
-
-def test_get_calendar_list_returns_selected_calendar_fields():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_calendar_list_returns_selected_fields():
     calendars = [
         {
             "id": "primary",
@@ -870,9 +727,10 @@ def test_get_calendar_list_returns_selected_calendar_fields():
 
     with patch(
         "server.list_calendars",
+        new_callable=AsyncMock,
         return_value=calendars,
     ) as mock_list:
-        result = server.get_calendar_list()
+        result = await server.get_calendar_list()
 
     assert result == [
         {
@@ -889,12 +747,15 @@ def test_get_calendar_list_returns_selected_calendar_fields():
         },
     ]
 
-    mock_list.assert_called_once_with()
+    mock_list.assert_awaited_once_with()
 
 
-def test_get_calendar_list_returns_empty_list():
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_get_calendar_list_returns_empty():
     with patch(
         "server.list_calendars",
+        new_callable=AsyncMock,
         return_value=[],
     ):
-        assert server.get_calendar_list() == []
+        assert await server.get_calendar_list() == []

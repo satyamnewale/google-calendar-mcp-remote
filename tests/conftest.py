@@ -1,6 +1,9 @@
-import pytest
-from unittest.mock import MagicMock
+
 import os
+from unittest.mock import AsyncMock
+
+import pytest
+import httpx
 
 TEST_ENV = {
     "GOOGLE_CLIENT_ID": "test-client-id",
@@ -19,72 +22,6 @@ TEST_ENV = {
 
 for key, value in TEST_ENV.items():
     os.environ.setdefault(key, value)
-
-@pytest.fixture
-def mock_calendar_service():
-    """
-    Mock Google Calendar API service.
-
-    Supports:
-    - events().get()
-    - events().list()
-    - events().insert()
-    - events().update()
-    - events().delete()
-    - freebusy().query()
-    """
-
-    service = MagicMock()
-
-    # Mock Events API
-    events = service.events.return_value
-
-    events.get.return_value.execute.return_value = {
-        "id": "test_event_001",
-        "etag": '"test-etag-001"',
-        "summary": "Team Meeting",
-        "description": "Weekly team discussion",
-        "location": "Office",
-        "start": {
-            "dateTime": "2026-11-10T10:00:00+05:30",
-            "timeZone": "Asia/Kolkata",
-        },
-        "end": {
-            "dateTime": "2026-11-10T11:00:00+05:30",
-            "timeZone": "Asia/Kolkata",
-        },
-        "status": "confirmed",
-    }
-
-    events.list.return_value.execute.return_value = {
-        "items": [],
-        "nextPageToken": None,
-    }
-
-    events.insert.return_value.execute.return_value = {
-        "id": "new_event_001",
-        "summary": "New Meeting",
-        "status": "confirmed",
-    }
-
-    events.update.return_value.execute.return_value = {
-        "id": "test_event_001",
-        "summary": "Updated Meeting",
-        "status": "confirmed",
-    }
-
-    events.delete.return_value.execute.return_value = {}
-
-    # Mock FreeBusy API
-    service.freebusy.return_value.query.return_value.execute.return_value = {
-        "calendars": {
-            "primary": {
-                "busy": [],
-            }
-        }
-    }
-
-    return service
 
 
 @pytest.fixture
@@ -152,3 +89,53 @@ def sample_event_updates():
         "description": "Updated meeting agenda",
         "location": "Conference Room",
     }
+
+
+@pytest.fixture
+def mock_httpx_response():
+    """Create an HTTPX JSON response for API tests."""
+
+    def create(data=None, status_code=200, headers=None):
+        return httpx.Response(
+            status_code=status_code,
+            json=data if data is not None else {},
+            headers=headers,
+        )
+
+    return create
+
+
+@pytest.fixture
+def mock_http_client(monkeypatch):
+    """
+    Replace the authenticated HTTPX client with an asynchronous
+    mock client.
+
+    Supports GET, POST, PUT and DELETE requests.
+    """
+
+    class MockAsyncClient:
+        def __init__(self):
+            self.get = AsyncMock()
+            self.post = AsyncMock()
+            self.put = AsyncMock()
+            self.delete = AsyncMock()
+            self.closed = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            self.closed = True
+
+        async def aclose(self):
+            self.closed = True
+
+    client = MockAsyncClient()
+
+    monkeypatch.setattr(
+        "auth.google_auth.get_calendar_service",
+        AsyncMock(return_value=client),
+    )
+
+    return client

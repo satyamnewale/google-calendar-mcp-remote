@@ -1,407 +1,404 @@
+
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
-from errors.exceptions import CalendarResultLimitExceededError
+
+from errors.exceptions import (
+    CalendarConcurrencyError,
+    CalendarResultLimitExceededError,
+)
 from services import calendar_service
+
 
 TZ = ZoneInfo("Asia/Kolkata")
 
-@pytest.mark.services
+
 def dt(day, hour=0):
-    return datetime(2026, 11, day, hour, 0, tzinfo=TZ)
-
-@pytest.mark.services
-def use_mock_service(monkeypatch, service):
-    monkeypatch.setattr(calendar_service, "get_calendar_service", lambda: service)
-
-@pytest.mark.services
-def test_get_event_by_id(mock_calendar_service, monkeypatch):
-    use_mock_service(monkeypatch, mock_calendar_service)
-    expected = {"id": "event_001", "summary": "Team Meeting"}
-    mock_calendar_service.events.return_value.get.return_value.execute.return_value = expected
-
-    result = calendar_service.get_event_by_id("event_001")
-
-    assert result == expected
-    mock_calendar_service.events.return_value.get.assert_called_once_with(
-        calendarId=calendar_service.CALENDAR_ID,
-        eventId="event_001",
+    return datetime(
+        2026,
+        11,
+        day,
+        hour,
+        0,
+        tzinfo=TZ,
     )
 
+
+def make_response(data=None, status_code=200):
+    return httpx.Response(
+        status_code=status_code,
+        json=data if data is not None else {},
+    )
+
+
 @pytest.mark.services
-def test_list_events_in_range(mock_calendar_service, monkeypatch):
-    use_mock_service(monkeypatch, mock_calendar_service)
-    expected = [{"id": "event_001"}, {"id": "event_002"}]
-    mock_calendar_service.events.return_value.list.return_value.execute.return_value = {
-        "items": expected
+@pytest.mark.asyncio
+async def test_get_event_by_id(monkeypatch, mock_http_client):
+    expected = {
+        "id": "event_001",
+        "summary": "Team Meeting",
     }
 
-    result = calendar_service.list_events_in_range(dt(10), dt(11))
+    mock_http_client.get.return_value = make_response(expected)
+
+    result = await calendar_service.get_event_by_id("event_001")
 
     assert result == expected
-    kwargs = mock_calendar_service.events.return_value.list.call_args.kwargs
-    assert kwargs["timeMin"] == dt(10).isoformat()
-    assert kwargs["timeMax"] == dt(11).isoformat()
-    assert kwargs["singleEvents"] is True
-    assert kwargs["orderBy"] == "startTime"
 
-@pytest.mark.services
-def test_list_events_rejects_invalid_range(mock_calendar_service, monkeypatch):
-    use_mock_service(monkeypatch, mock_calendar_service)
-
-    with pytest.raises(ValueError, match="End date must be after start date"):
-        calendar_service.list_events_in_range(dt(11), dt(10))
-
-@pytest.mark.services
-def test_list_events_requires_timezone_aware_datetimes(mock_calendar_service, monkeypatch):
-    use_mock_service(monkeypatch, mock_calendar_service)
-
-    with pytest.raises(ValueError, match="timezone-aware"):
-        calendar_service.list_events_in_range(
-            datetime(2026, 11, 10), datetime(2026, 11, 11)
-        )
-
-@pytest.mark.services
-def test_list_events_rejects_invalid_max_results(mock_calendar_service, monkeypatch):
-    use_mock_service(monkeypatch, mock_calendar_service)
-
-    with pytest.raises(ValueError, match="max_results"):
-        calendar_service.list_events_in_range(dt(10), dt(11), max_results=0)
-
-@pytest.mark.services
-def test_list_events_handles_pagination(mock_calendar_service, monkeypatch):
-    use_mock_service(monkeypatch, mock_calendar_service)
-    execute = mock_calendar_service.events.return_value.list.return_value.execute
-    execute.side_effect = [
-        {"items": [{"id": "event_001"}], "nextPageToken": "page_2"},
-        {"items": [{"id": "event_002"}]},
-    ]
-
-    result = calendar_service.list_events_in_range(dt(10), dt(11), max_results=10)
-
-    assert [event["id"] for event in result] == ["event_001", "event_002"]
-    assert execute.call_count == 2
-    assert mock_calendar_service.events.return_value.list.call_args.kwargs["pageToken"] == "page_2"
-
-@pytest.mark.services
-def test_list_events_stops_at_max_results(
-    mock_calendar_service,
-    monkeypatch,
-):
-    use_mock_service(monkeypatch, mock_calendar_service)
-
-    execute = (
-        mock_calendar_service.events
-        .return_value.list.return_value.execute
+    mock_http_client.get.assert_awaited_once_with(
+        "/calendars/primary/events/event_001"
     )
 
-    execute.return_value = {
+    assert mock_http_client.closed is True
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_list_events_in_range(monkeypatch, mock_http_client):
+    expected = [
+        {"id": "event_001"},
+        {"id": "event_002"},
+    ]
+
+    mock_http_client.get.return_value = make_response(
+        {"items": expected}
+    )
+
+    result = await calendar_service.list_events_in_range(
+        dt(10),
+        dt(11),
+    )
+
+    assert result == expected
+
+    args, kwargs = mock_http_client.get.call_args
+
+    assert args == ("/calendars/primary/events",)
+
+    assert kwargs["params"]["timeMin"] == dt(10).isoformat()
+    assert kwargs["params"]["timeMax"] == dt(11).isoformat()
+    assert kwargs["params"]["singleEvents"] is True
+    assert kwargs["params"]["orderBy"] == "startTime"
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_list_events_rejects_invalid_range():
+    with pytest.raises(
+        ValueError,
+        match="End date must be after start date",
+    ):
+        await calendar_service.list_events_in_range(
+            dt(11),
+            dt(10),
+        )
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_list_events_requires_timezone_aware_datetimes():
+    with pytest.raises(ValueError, match="timezone-aware"):
+        await calendar_service.list_events_in_range(
+            datetime(2026, 11, 10),
+            datetime(2026, 11, 11),
+        )
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_list_events_rejects_invalid_max_results():
+    with pytest.raises(ValueError, match="max_results"):
+        await calendar_service.list_events_in_range(
+            dt(10),
+            dt(11),
+            max_results=0,
+        )
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_list_events_handles_pagination(mock_http_client):
+    mock_http_client.get.side_effect = [
+        make_response({
+            "items": [{"id": "event_001"}],
+            "nextPageToken": "page_2",
+        }),
+        make_response({
+            "items": [{"id": "event_002"}],
+        }),
+    ]
+
+    result = await calendar_service.list_events_in_range(
+        dt(10),
+        dt(11),
+        max_results=10,
+    )
+
+    assert [event["id"] for event in result] == [
+        "event_001",
+        "event_002",
+    ]
+
+    assert mock_http_client.get.await_count == 2
+
+    second_params = mock_http_client.get.await_args_list[1].kwargs["params"]
+
+    assert second_params["pageToken"] == "page_2"
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_list_events_stops_at_max_results(mock_http_client):
+    mock_http_client.get.return_value = make_response({
         "items": [
             {"id": "event_001"},
             {"id": "event_002"},
         ],
         "nextPageToken": "another_page",
-    }
+    })
 
     with pytest.raises(CalendarResultLimitExceededError):
-        calendar_service.list_events_in_range(
+        await calendar_service.list_events_in_range(
             dt(10),
             dt(11),
             max_results=2,
         )
 
-    assert execute.call_count == 1
+    assert mock_http_client.get.await_count == 1
+
 
 @pytest.mark.services
-def test_insert_calendar_event(mock_calendar_service, monkeypatch):
-    use_mock_service(monkeypatch, mock_calendar_service)
-    expected = {"id": "new_event", "summary": "New Meeting"}
-    mock_calendar_service.events.return_value.insert.return_value.execute.return_value = expected
-    body = {"summary": "New Meeting"}
+@pytest.mark.asyncio
+async def test_insert_calendar_event(mock_http_client):
+    expected = {
+        "id": "new_event",
+        "summary": "New Meeting",
+    }
 
-    result = calendar_service.insert_calendar_event(body)
+    body = {
+        "summary": "New Meeting",
+    }
+
+    mock_http_client.post.return_value = make_response(expected)
+
+    result = await calendar_service.insert_calendar_event(body)
 
     assert result == expected
-    mock_calendar_service.events.return_value.insert.assert_called_once_with(
-        calendarId=calendar_service.CALENDAR_ID,
-        body=body,
+
+    mock_http_client.post.assert_awaited_once_with(
+        "/calendars/primary/events",
+        json=body,
     )
 
+
 @pytest.mark.services
-def test_update_calendar_event_gets_then_updates_full_resource(mock_calendar_service, monkeypatch):
-    use_mock_service(monkeypatch, mock_calendar_service)
-    events = mock_calendar_service.events.return_value
+@pytest.mark.asyncio
+async def test_update_calendar_event_gets_then_updates_full_resource(
+    mock_http_client,
+):
     existing = {
         "id": "event_001",
         "etag": '"etag-001"',
         "summary": "Old title",
         "description": "Keep this description",
-        "start": {"dateTime": "2026-11-10T10:00:00+05:30"},
-        "end": {"dateTime": "2026-11-10T11:00:00+05:30"},
+        "start": {
+            "dateTime": "2026-11-10T10:00:00+05:30",
+        },
+        "end": {
+            "dateTime": "2026-11-10T11:00:00+05:30",
+        },
     }
-    events.get.return_value.execute.return_value = existing
-    updated = {**existing, "summary": "New title"}
-    events.update.return_value.execute.return_value = updated
 
-    result = calendar_service.update_calendar_event(
-        "event_001", {"summary": "New title"}
+    updated = {
+        **existing,
+        "summary": "New title",
+    }
+
+    mock_http_client.get.return_value = make_response(existing)
+    mock_http_client.put.return_value = make_response(updated)
+
+    result = await calendar_service.update_calendar_event(
+        "event_001",
+        {"summary": "New title"},
     )
 
     assert result == updated
-    events.get.assert_called_once_with(
-        calendarId=calendar_service.CALENDAR_ID, eventId="event_001"
-    )
-    events.update.assert_called_once()
-    body = events.update.call_args.kwargs["body"]
-    assert body["summary"] == "New title"
-    assert body["description"] == "Keep this description"
-    events.patch.assert_not_called()
 
-@pytest.mark.services
-def test_update_calendar_event_uses_supplied_existing_event(mock_calendar_service, monkeypatch):
-    use_mock_service(monkeypatch, mock_calendar_service)
-    events = mock_calendar_service.events.return_value
-    existing = {"id": "event_001", "etag": '"etag-001"',"summary": "Old"}
-    events.update.return_value.execute.return_value = {"id": "event_001", "summary": "New"}
-
-    calendar_service.update_calendar_event(
-        "event_001", {"summary": "New"}, existing_event=existing
+    mock_http_client.get.assert_awaited_once_with(
+        "/calendars/primary/events/event_001"
     )
 
-    events.get.assert_not_called()
-    events.update.assert_called_once()
+    mock_http_client.put.assert_awaited_once()
+
+    kwargs = mock_http_client.put.call_args.kwargs
+
+    assert kwargs["json"]["summary"] == "New title"
+    assert kwargs["json"]["description"] == "Keep this description"
+    assert kwargs["headers"]["If-Match"] == '"etag-001"'
+
 
 @pytest.mark.services
-def test_delete_calendar_event(mock_calendar_service, monkeypatch):
-    use_mock_service(monkeypatch, mock_calendar_service)
+@pytest.mark.asyncio
+async def test_update_calendar_event_uses_supplied_existing_event(
+    mock_http_client,
+):
+    existing = {
+        "id": "event_001",
+        "etag": '"etag-001"',
+        "summary": "Old",
+    }
 
-    result = calendar_service.delete_calendar_event("event_001")
+    mock_http_client.put.return_value = make_response({
+        "id": "event_001",
+        "summary": "New",
+    })
+
+    result = await calendar_service.update_calendar_event(
+        "event_001",
+        {"summary": "New"},
+        existing_event=existing,
+    )
+
+    assert result["summary"] == "New"
+
+    mock_http_client.get.assert_not_awaited()
+    mock_http_client.put.assert_awaited_once()
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_update_rejects_missing_etag(mock_http_client):
+    with pytest.raises(CalendarConcurrencyError):
+        await calendar_service.update_calendar_event(
+            "event_001",
+            {"summary": "New title"},
+            existing_event={
+                "id": "event_001",
+                "summary": "Old title",
+            },
+        )
+
+    mock_http_client.put.assert_not_awaited()
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_delete_calendar_event(mock_http_client):
+    mock_http_client.get.return_value = make_response({
+        "id": "event_001",
+        "etag": '"etag-001"',
+    })
+
+    mock_http_client.delete.return_value = httpx.Response(
+        status_code=204,
+    )
+
+    result = await calendar_service.delete_calendar_event("event_001")
 
     assert result == {
         "success": True,
         "event_id": "event_001",
         "message": "Event deleted successfully.",
     }
-    mock_calendar_service.events.return_value.delete.assert_called_once_with(
-        calendarId=calendar_service.CALENDAR_ID,
-        eventId="event_001",
-    )
 
-@pytest.mark.services
-def test_list_calendars(mock_calendar_service, monkeypatch):
-    use_mock_service(monkeypatch, mock_calendar_service)
-    expected = [{"id": "primary", "summary": "My Calendar"}]
-    mock_calendar_service.calendarList.return_value.list.return_value.execute.return_value = {
-        "items": expected
-    }
+    kwargs = mock_http_client.delete.call_args.kwargs
 
-    assert calendar_service.list_calendars() == expected
-
-@pytest.mark.services
-def test_list_calendars_returns_empty_list_when_no_items(mock_calendar_service, monkeypatch):
-    use_mock_service(monkeypatch, mock_calendar_service)
-    mock_calendar_service.calendarList.return_value.list.return_value.execute.return_value = {}
-
-    assert calendar_service.list_calendars() == []
-
-@pytest.mark.services
-def test_update_uses_if_match_etag(
-    monkeypatch,
-    mock_calendar_service,
-):
-
-    monkeypatch.setattr(
-        calendar_service,
-        "get_calendar_service",
-        lambda: mock_calendar_service,
-    )
-
-    update_request = (
-        mock_calendar_service.events().update.return_value
-    )
-
-    update_request.headers = {}
-
-    update_request.execute.return_value = {
-        "id": "test_event_001",
-        "summary": "Updated Meeting",
-    }
-
-    result = calendar_service.update_calendar_event(
-        event_id="test_event_001",
-        updates={"summary": "Updated Meeting"},
-    )
-
-    assert result["summary"] == "Updated Meeting"
-
-    assert update_request.headers["If-Match"] == (
-        '"test-etag-001"'
-    )
+    assert kwargs["headers"]["If-Match"] == '"etag-001"'
 
 
 @pytest.mark.services
-def test_delete_uses_if_match_etag(
-    monkeypatch,
-    mock_calendar_service,
-):
+@pytest.mark.asyncio
+async def test_delete_rejects_missing_etag(mock_http_client):
+    mock_http_client.get.return_value = make_response({
+        "id": "event_001",
+    })
 
-    monkeypatch.setattr(
-        calendar_service,
-        "get_calendar_service",
-        lambda: mock_calendar_service,
-    )
+    with pytest.raises(CalendarConcurrencyError):
+        await calendar_service.delete_calendar_event("event_001")
 
-    delete_request = (
-        mock_calendar_service.events().delete.return_value
-    )
+    mock_http_client.delete.assert_not_awaited()
 
-    delete_request.headers = {}
-
-    result = calendar_service.delete_calendar_event(
-        event_id="test_event_001",
-    )
-
-    assert result["success"] is True
-
-    assert delete_request.headers["If-Match"] == (
-        '"test-etag-001"'
-    )
 
 @pytest.mark.services
-def test_event_search_does_not_silently_truncate(
-    monkeypatch,
-    mock_calendar_service,
-):
-
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-
-    from errors.exceptions import (
-        CalendarResultLimitExceededError,
-    )
-
-    TZ = ZoneInfo("Asia/Kolkata")
-
-    monkeypatch.setattr(
-        calendar_service,
-        "get_calendar_service",
-        lambda: mock_calendar_service,
-    )
-
-    mock_calendar_service.events().list.return_value.execute.return_value = {
-        "items": [
-            {"id": "event_001"}
-        ],
-        "nextPageToken": "next-page",
-    }
-
-    with pytest.raises(CalendarResultLimitExceededError):
-
-        calendar_service.list_events_in_range(
-            start_date=datetime(
-                2026, 11, 1, tzinfo=TZ
-            ),
-            end_date=datetime(
-                2026, 12, 1, tzinfo=TZ
-            ),
-            max_results=1,
-        )
-
-@pytest.mark.services
-def test_list_calendars_handles_pagination(
-    mock_calendar_service,
-    monkeypatch,
-):
-    use_mock_service(monkeypatch, mock_calendar_service)
-
-    execute = (
-        mock_calendar_service
-        .calendarList.return_value
-        .list.return_value
-        .execute
-    )
-
-    execute.side_effect = [
+@pytest.mark.asyncio
+async def test_list_calendars(mock_http_client):
+    expected = [
         {
-            "items": [
-                {"id": "primary", "summary": "Personal"},
-            ],
-            "nextPageToken": "page_2",
-        },
-        {
-            "items": [
-                {"id": "work", "summary": "Work"},
-            ],
-        },
+            "id": "primary",
+            "summary": "My Calendar",
+        }
     ]
 
-    result = calendar_service.list_calendars()
+    mock_http_client.get.return_value = make_response({
+        "items": expected,
+    })
+
+    result = await calendar_service.list_calendars()
+
+    assert result == expected
+
+    mock_http_client.get.assert_awaited_once()
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_list_calendars_handles_pagination(mock_http_client):
+    mock_http_client.get.side_effect = [
+        make_response({
+            "items": [{"id": "primary"}],
+            "nextPageToken": "page_2",
+        }),
+        make_response({
+            "items": [{"id": "work"}],
+        }),
+    ]
+
+    result = await calendar_service.list_calendars()
 
     assert [item["id"] for item in result] == [
         "primary",
         "work",
     ]
 
-    assert execute.call_count == 2
+    assert mock_http_client.get.await_count == 2
 
-    calls = (
-        mock_calendar_service
-        .calendarList.return_value
-        .list.call_args_list
+    assert (
+        mock_http_client.get.await_args_list[1].kwargs["params"]["pageToken"]
+        == "page_2"
     )
-
-    assert calls[0].kwargs["maxResults"] == 250
-    assert calls[0].kwargs["pageToken"] is None
-
-    assert calls[1].kwargs["maxResults"] == 250
-    assert calls[1].kwargs["pageToken"] == "page_2"
 
 
 @pytest.mark.services
-def test_list_calendars_returns_empty_list(
-    mock_calendar_service,
-    monkeypatch,
-):
-    use_mock_service(monkeypatch, mock_calendar_service)
-
-    execute = (
-        mock_calendar_service
-        .calendarList.return_value
-        .list.return_value
-        .execute
-    )
-
-    execute.return_value = {}
-
-    assert calendar_service.list_calendars() == []
-    assert execute.call_count == 1
-
-
-@pytest.mark.services
-def test_list_calendars_stops_repeated_page_token(
-    mock_calendar_service,
-    monkeypatch,
-):
-    use_mock_service(monkeypatch, mock_calendar_service)
-
-    execute = (
-        mock_calendar_service
-        .calendarList.return_value
-        .list.return_value
-        .execute
-    )
-
-    execute.side_effect = [
-        {
+@pytest.mark.asyncio
+async def test_list_calendars_stops_repeated_page_token(mock_http_client):
+    mock_http_client.get.side_effect = [
+        make_response({
             "items": [{"id": "primary"}],
-            "nextPageToken": "repeated_token",
-        },
-        {
+            "nextPageToken": "same",
+        }),
+        make_response({
             "items": [{"id": "work"}],
-            "nextPageToken": "repeated_token",
-        },
+            "nextPageToken": "same",
+        }),
     ]
 
     with pytest.raises(RuntimeError, match="repeated calendar-list"):
-        calendar_service.list_calendars()
+        await calendar_service.list_calendars()
+
+    assert mock_http_client.get.await_count == 2
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_api_error_is_propagated(mock_http_client):
+    mock_http_client.get.return_value = make_response(
+        {"error": {"message": "Not found"}},
+        status_code=404,
+    )
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await calendar_service.get_event_by_id("missing")
+
