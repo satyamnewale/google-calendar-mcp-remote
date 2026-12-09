@@ -71,39 +71,6 @@ async def app_lifespan(server):
     async with postgres_store:
         yield {}
 
-class RedactOAuthQueryParams(logging.Filter):
-    """
-    Remove query parameters from HTTP access logs.
-
-    Prevents OAuth codes, transaction IDs, state values,
-    and other query parameters from appearing in logs.
-    """
-
-    def filter(self, record: logging.LogRecord) -> bool:
-
-        if record.name != "uvicorn.access":
-            return True
-
-        args = record.args
-
-        if isinstance(args, tuple) and len(args) >= 3:
-            args = list(args)
-
-            request_path = args[2]
-
-            if isinstance(request_path, str):
-                args[2] = request_path.split("?", 1)[0]
-
-            record.args = tuple(args)
-
-        return True
-
-
-# Sanitize Uvicorn access logs.
-logging.getLogger("uvicorn.access").addFilter(
-    RedactOAuthQueryParams()
-)
-
 
 mcp = FastMCP(
     name="Google Calendar MCP",
@@ -1302,7 +1269,7 @@ IMPORTANT:
 
 @mcp.tool()
 @handle_tool_errors
-async def test_google_timezone(
+async def google_calendar_timezone(
     calendar_id: str = "primary",
 ) -> dict:
     """
@@ -1314,7 +1281,7 @@ async def test_google_timezone(
     async with await get_calendar_service() as service:
 
         response = await service.get(
-            f"/calendars/{calendar_id}"
+            f"/users/me/calendarList/{calendar_id}"
         )
 
         response.raise_for_status()
