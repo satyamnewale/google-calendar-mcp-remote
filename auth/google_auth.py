@@ -1,3 +1,4 @@
+
 from fastmcp.server.dependencies import get_access_token
 from httpx import AsyncClient, Timeout
 
@@ -10,7 +11,8 @@ async def get_calendar_credentials() -> str:
     Retrieve the authenticated user's Google access token
     from the current FastMCP request.
     """
-    access_token = await get_access_token()
+
+    access_token = get_access_token()
 
     if access_token is None or not access_token.token:
         raise PermissionError(

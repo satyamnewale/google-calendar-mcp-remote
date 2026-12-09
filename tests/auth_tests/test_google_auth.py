@@ -1,5 +1,6 @@
+
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -11,17 +12,21 @@ import auth.google_auth as google_auth
 async def test_get_calendar_credentials_uses_current_user_token(monkeypatch):
     expected_token = "account-a-access-token"
 
+    mock_get_access_token = MagicMock(
+        return_value=SimpleNamespace(token=expected_token)
+    )
+
     monkeypatch.setattr(
         google_auth,
         "get_access_token",
-        AsyncMock(return_value=SimpleNamespace(token=expected_token)),
+        mock_get_access_token,
     )
 
     credentials = await google_auth.get_calendar_credentials()
 
     assert credentials == expected_token
 
-    google_auth.get_access_token.assert_awaited_once()
+    mock_get_access_token.assert_called_once_with()
 
 
 @pytest.mark.auth
@@ -38,14 +43,20 @@ async def test_get_calendar_credentials_rejects_missing_token(
     monkeypatch,
     access_token,
 ):
+    mock_get_access_token = MagicMock(
+        return_value=access_token
+    )
+
     monkeypatch.setattr(
         google_auth,
         "get_access_token",
-        AsyncMock(return_value=access_token),
+        mock_get_access_token,
     )
 
     with pytest.raises(PermissionError):
         await google_auth.get_calendar_credentials()
+
+    mock_get_access_token.assert_called_once_with()
 
 
 @pytest.mark.auth
@@ -64,6 +75,7 @@ async def test_get_calendar_service_uses_async_httpx_client(monkeypatch):
     assert str(service.base_url).rstrip("/") == (
         google_auth.GOOGLE_CALENDAR_BASE_URL.rstrip("/")
     )
+
     assert service.headers["Authorization"] == f"Bearer {token}"
     assert service.headers["Accept"] == "application/json"
 
@@ -97,9 +109,15 @@ async def test_two_users_receive_separate_clients(monkeypatch):
 
     assert service_a is not service_b
 
-    assert service_a.headers["Authorization"] == "Bearer account-a-token"
+    assert (
+        service_a.headers["Authorization"]
+        == "Bearer account-a-token"
+    )
 
-    assert service_b.headers["Authorization"] == "Bearer account-b-token"
+    assert (
+        service_b.headers["Authorization"]
+        == "Bearer account-b-token"
+    )
 
     await service_a.aclose()
     await service_b.aclose()

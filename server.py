@@ -12,6 +12,8 @@ from auth.oauth_provider import (
     postgres_store,
 )
 
+import logging
+
 from fastmcp import FastMCP
 from pydantic import Field
 
@@ -68,6 +70,39 @@ async def app_lifespan(server):
     """
     async with postgres_store:
         yield {}
+
+class RedactOAuthQueryParams(logging.Filter):
+    """
+    Remove query parameters from HTTP access logs.
+
+    Prevents OAuth codes, transaction IDs, state values,
+    and other query parameters from appearing in logs.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+
+        if record.name != "uvicorn.access":
+            return True
+
+        args = record.args
+
+        if isinstance(args, tuple) and len(args) >= 3:
+            args = list(args)
+
+            request_path = args[2]
+
+            if isinstance(request_path, str):
+                args[2] = request_path.split("?", 1)[0]
+
+            record.args = tuple(args)
+
+        return True
+
+
+# Sanitize Uvicorn access logs.
+logging.getLogger("uvicorn.access").addFilter(
+    RedactOAuthQueryParams()
+)
 
 
 mcp = FastMCP(
