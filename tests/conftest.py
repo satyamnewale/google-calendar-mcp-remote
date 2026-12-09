@@ -1,6 +1,6 @@
 import os
 from unittest.mock import AsyncMock, MagicMock
-
+from cryptography.fernet import Fernet
 import httpx
 import pytest
 
@@ -16,9 +16,7 @@ TEST_ENV = {
     "SUPABASE_DB_URL": (
         "postgresql://test:test@localhost:5432/test_db"
     ),
-    "OAUTH_ENCRYPTION_KEY": (
-        "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
-    ),
+    "OAUTH_ENCRYPTION_KEY": Fernet.generate_key().decode("utf-8"),
     "FASTMCP_JWT_SIGNING_KEY": (
         "test-jwt-signing-key-for-automated-tests-only"
     ),
@@ -26,6 +24,9 @@ TEST_ENV = {
 
 for key, value in TEST_ENV.items():
     os.environ.setdefault(key, value)
+
+# Always use a valid temporary Fernet key during tests.
+os.environ["OAUTH_ENCRYPTION_KEY"] = Fernet.generate_key().decode("utf-8")
 
 
 # ---------------------------------------------------------
