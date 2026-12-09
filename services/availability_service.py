@@ -14,16 +14,22 @@ async def check_availability(
 ):
     validate_time_range(start_date, end_date)
 
-    service = await get_calendar_service()
+    async with await get_calendar_service() as service:
 
-    body = {
-        "timeMin": to_rfc3339(start_date),
-        "timeMax": to_rfc3339(end_date),
-        "timeZone": get_timezone().key,
-        "items": [{"id": calendar_id}],
-    }
+        body = {
+            "timeMin": to_rfc3339(start_date),
+            "timeMax": to_rfc3339(end_date),
+            "timeZone": get_timezone().key,
+            "items": [{"id": calendar_id}],
+        }
 
-    response = service.freebusy().query(body=body).execute()
+        response = await service.post(
+            "/freeBusy",
+            json=body,
+        )
+
+        response.raise_for_status()
+        response = response.json()
 
     calendar_data = response.get("calendars", {}).get(calendar_id, {})
     errors = calendar_data.get("errors", [])

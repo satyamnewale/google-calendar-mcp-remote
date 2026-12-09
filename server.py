@@ -380,7 +380,7 @@ IMPORTANT:
         range_end,
     )
 
-    occurrence_conflicts = await find_occurrence_conflicts(
+    occurrence_conflicts = find_occurrence_conflicts(
         occurrences,
         availability["busy_periods"],
     )
@@ -1276,13 +1276,14 @@ async def test_google_timezone(
     Defaults to the authenticated user's primary calendar.
     """
 
-    service = await get_calendar_service()
+    async with await get_calendar_service() as service:
 
-    calendar = (
-        service.calendarList()
-        .get(calendarId=calendar_id)
-        .execute()
-    )
+        response = await service.get(
+            f"/calendars/{calendar_id}"
+        )
+
+        response.raise_for_status()
+        calendar = response.json()
 
     return {
         "calendar_id": calendar.get("id"),

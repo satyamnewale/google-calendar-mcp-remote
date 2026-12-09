@@ -122,7 +122,7 @@ async def update_event(event_id: str, updates: dict):
 
     if "recurrence" in updates:
 
-        existing_event = get_event_by_id(event_id)
+        existing_event = await get_event_by_id(event_id)
 
         is_all_day = (
             "date" in existing_event.get("start", {})

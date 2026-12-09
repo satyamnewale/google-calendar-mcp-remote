@@ -1,10 +1,11 @@
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from urllib.parse import quote
 
 from auth.google_auth import get_calendar_service
 from config.settings import CALENDAR_ID, TIMEZONE
 
 
-def get_calendar_timezone(
+async def get_calendar_timezone(
     calendar_id: str = CALENDAR_ID,
 ) -> ZoneInfo:
     """
@@ -16,26 +17,28 @@ def get_calendar_timezone(
     3. Configured fallback timezone.
     """
 
-    service = get_calendar_service()
+    async with await get_calendar_service() as service:
 
-    # 1. Read the authenticated user's timezone preference.
-    settings = (
-        service.settings()
-        .get(setting="timezone")
-        .execute()
-    )
-
-    timezone_name = settings.get("value")
-
-    # 2. Fall back to the selected calendar's timezone.
-    if not timezone_name:
-        calendar = (
-            service.calendarList()
-            .get(calendarId=calendar_id)
-            .execute()
+        # 1. Read the authenticated user's timezone preference.
+        response = await service.get(
+            "/users/me/settings/timezone"
         )
 
-        timezone_name = calendar.get("timeZone")
+        response.raise_for_status()
+        settings = response.json()
+
+        timezone_name = settings.get("value")
+
+        # 2. Fall back to the selected calendar's timezone.
+        if not timezone_name:
+            response = await service.get(
+                f"/users/me/calendarList/{quote(str(calendar_id), safe='')}"
+            )
+
+            response.raise_for_status()
+            calendar = response.json()
+
+            timezone_name = calendar.get("timeZone")
 
     # 3. Fall back to application configuration.
     timezone_name = timezone_name or TIMEZONE

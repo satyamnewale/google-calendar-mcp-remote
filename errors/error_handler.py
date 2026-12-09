@@ -4,7 +4,7 @@ import logging
 from functools import wraps
 
 from pydantic import ValidationError
-from googleapiclient.errors import HttpError
+from httpx import HTTPStatusError, RequestError
 from google.auth.exceptions import (
     RefreshError,
     GoogleAuthError,
@@ -81,10 +81,10 @@ def handle_validation_error(exc: ValidationError) -> str:
     )
 
 
-def handle_google_api_error(exc: HttpError) -> str:
+def handle_google_api_error(exc: HTTPStatusError) -> str:
     """Convert Google Calendar HTTP errors into actionable messages."""
 
-    status = getattr(exc.resp, "status", None)
+    status = exc.response.status_code
 
     if status == 400:
         return create_error_response(
@@ -103,7 +103,7 @@ def handle_google_api_error(exc: HttpError) -> str:
     if status == 403:
         # Google sometimes uses 403 for quota limits as well as permissions.
         try:
-            content = json.loads(exc.content.decode("utf-8"))
+            content = exc.response.json()
             reasons = {
                 item.get("reason")
                 for item in content.get("error", {}).get("errors", [])
@@ -153,14 +153,6 @@ def handle_google_api_error(exc: HttpError) -> str:
             retryable=True,
         )
 
-    if status and status >= 500:
-        return create_error_response(
-            code="CALENDAR_SERVICE_UNAVAILABLE",
-            message="Google Calendar is temporarily unavailable.",
-            action="Retry the operation after a short delay.",
-            retryable=True,
-        )
-
     if status == 412:
         return create_error_response(
             code="EVENT_MODIFIED_CONCURRENTLY",
@@ -172,6 +164,14 @@ def handle_google_api_error(exc: HttpError) -> str:
                 "Retrieve the latest event details, reconcile the user's "
                 "requested changes, and ask for confirmation again when needed."
             ),
+        )
+
+    if status and status >= 500:
+        return create_error_response(
+            code="CALENDAR_SERVICE_UNAVAILABLE",
+            message="Google Calendar is temporarily unavailable.",
+            action="Retry the operation after a short delay.",
+            retryable=True,
         )
 
     return create_error_response(
@@ -222,7 +222,7 @@ def handle_error(exc: Exception) -> str:
     if isinstance(exc, CalendarError):
         return handle_application_error(exc)
 
-    if isinstance(exc, HttpError):
+    if isinstance(exc, HTTPStatusError):
         return handle_google_api_error(exc)
 
     if isinstance(exc, ValueError):
@@ -248,6 +248,14 @@ def handle_error(exc: Exception) -> str:
             action="Reconnect the Google account and authorize access before retrying.",
         )
 
+    if isinstance(exc, RequestError):
+        return create_error_response(
+            code="NETWORK_ERROR",
+            message="The server could not connect to Google Calendar.",
+            action="Check network connectivity and retry.",
+            retryable=True,
+        )
+
     if isinstance(exc, (ConnectionError, TimeoutError, OSError)):
         return create_error_response(
             code="NETWORK_ERROR",
@@ -271,9 +279,9 @@ def handle_tool_errors(func):
     """Decorator for consistent error handling across MCP tools."""
 
     @wraps(func)
-    def wrapper(*args, **kwargs):
+    async def wrapper(*args, **kwargs):
         try:
-            return func(*args, **kwargs)
+            return await func(*args, **kwargs)
 
         except Exception as exc:
             error_message = handle_error(exc)

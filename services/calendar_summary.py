@@ -105,10 +105,10 @@ def _get_event_dates(
     return []
 
 
-def count_events_in_range(start_date, end_date):
+async def count_events_in_range(start_date, end_date):
     """Count non-cancelled events within a date range."""
 
-    events = list_events_in_range(
+    events = await list_events_in_range(
         start_date,
         end_date,
     )
