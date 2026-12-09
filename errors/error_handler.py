@@ -101,15 +101,24 @@ def handle_google_api_error(exc: HTTPStatusError) -> str:
         )
 
     if status == 403:
-        # Google sometimes uses 403 for quota limits as well as permissions.
+
         try:
             content = exc.response.json()
-            reasons = {
-                item.get("reason")
-                for item in content.get("error", {}).get("errors", [])
-            }
+            google_error = content.get("error", {})
+
+            reasons = [item.get("reason") for item in google_error.get("errors", [])]
+
+            google_message = google_error.get("message")
+
         except (ValueError, AttributeError, TypeError):
-            reasons = set()
+            reasons = []
+            google_message = None
+
+        logger.error(
+            "Google Calendar API returned 403. " "Reasons: %s | Message: %s",
+            reasons,
+            google_message,
+        )
 
         quota_reasons = {
             "quotaExceeded",
@@ -117,7 +126,7 @@ def handle_google_api_error(exc: HTTPStatusError) -> str:
             "userRateLimitExceeded",
         }
 
-        if reasons.intersection(quota_reasons):
+        if quota_reasons.intersection(reasons):
             return create_error_response(
                 code="API_QUOTA_EXCEEDED",
                 message="Google Calendar API quota or rate limit has been reached.",
@@ -128,7 +137,7 @@ def handle_google_api_error(exc: HTTPStatusError) -> str:
         return create_error_response(
             code="INSUFFICIENT_PERMISSIONS",
             message="The connected Google account does not have permission for this operation.",
-            action="Check the account's Calendar permissions and OAuth scopes.",
+            action="Check the Google API error reason in server logs and verify the account's OAuth scopes.",
         )
 
     if status == 404:
@@ -210,6 +219,7 @@ def handle_application_error(exc: CalendarError) -> str:
         retryable=getattr(exc, "retryable", False),
     )
 
+
 def handle_error(exc: Exception) -> str:
     """Classify an exception and return a safe client-facing response."""
 
@@ -275,6 +285,7 @@ def handle_error(exc: Exception) -> str:
         ),
     )
 
+
 def handle_tool_errors(func):
     """
     Handle errors consistently for both synchronous
@@ -304,4 +315,3 @@ def handle_tool_errors(func):
             raise ToolError(error_message) from exc
 
     return sync_wrapper
-
