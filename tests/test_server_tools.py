@@ -30,7 +30,7 @@ def test_server_has_expected_tools():
         "check_calendar_availability",
         "suggest_available_slots",
         "get_calendar_list",
-        "test_google_timezone",
+        "google_calendar_timezone",
     ]
 
     for tool_name in expected:
