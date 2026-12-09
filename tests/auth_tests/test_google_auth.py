@@ -1,4 +1,3 @@
-
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -15,9 +14,7 @@ async def test_get_calendar_credentials_uses_current_user_token(monkeypatch):
     monkeypatch.setattr(
         google_auth,
         "get_access_token",
-        AsyncMock(
-            return_value=SimpleNamespace(token=expected_token)
-        ),
+        AsyncMock(return_value=SimpleNamespace(token=expected_token)),
     )
 
     credentials = await google_auth.get_calendar_credentials()
@@ -64,7 +61,9 @@ async def test_get_calendar_service_uses_async_httpx_client(monkeypatch):
 
     service = await google_auth.get_calendar_service()
 
-    assert service.base_url == google_auth.GOOGLE_CALENDAR_BASE_URL
+    assert str(service.base_url).rstrip("/") == (
+        google_auth.GOOGLE_CALENDAR_BASE_URL.rstrip("/")
+    )
     assert service.headers["Authorization"] == f"Bearer {token}"
     assert service.headers["Accept"] == "application/json"
 
@@ -98,15 +97,9 @@ async def test_two_users_receive_separate_clients(monkeypatch):
 
     assert service_a is not service_b
 
-    assert (
-        service_a.headers["Authorization"]
-        == "Bearer account-a-token"
-    )
+    assert service_a.headers["Authorization"] == "Bearer account-a-token"
 
-    assert (
-        service_b.headers["Authorization"]
-        == "Bearer account-b-token"
-    )
+    assert service_b.headers["Authorization"] == "Bearer account-b-token"
 
     await service_a.aclose()
     await service_b.aclose()

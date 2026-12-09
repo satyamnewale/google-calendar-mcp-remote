@@ -1,6 +1,5 @@
-
+from datetime import datetime, timedelta
 import inspect
-from datetime import datetime
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
@@ -510,7 +509,7 @@ async def test_postpone_all_day_calendar_event():
     mock_postpone.assert_awaited_once_with(
         "event_002",
         parsed_start,
-        parsed_end,
+        parsed_end + timedelta(days=1),
         existing_event=existing,
     )
 

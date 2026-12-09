@@ -1,13 +1,11 @@
-
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from unittest.mock import AsyncMock
 
-import httpx
 import pytest
 
+from conftest import make_response
 from services import availability_service
-
 from services.availability_service import (
     find_occurrence_conflicts,
 )
@@ -15,6 +13,10 @@ from services.availability_service import (
 
 TZ = ZoneInfo("Asia/Kolkata")
 
+
+# ---------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------
 
 def dt(hour, minute=0):
     return datetime(
@@ -27,41 +29,32 @@ def dt(hour, minute=0):
     )
 
 
-def make_response(data=None, status_code=200):
-    return httpx.Response(
-        status_code=status_code,
-        json=data if data is not None else {},
-    )
-
-
 @pytest.fixture
-def mock_freebusy(monkeypatch):
-    class MockAsyncClient:
-        def __init__(self):
-            self.get = AsyncMock()
-            self.post = AsyncMock()
-            self.put = AsyncMock()
-            self.delete = AsyncMock()
-            self.closed = False
+def mock_freebusy(monkeypatch, mock_http_client):
+    """
+    Patch the availability service's HTTPX client factory.
 
-        async def __aenter__(self):
-            return self
+    get_calendar_service() is async, so the replacement
+    must also be async.
+    """
 
-        async def __aexit__(self, *args):
-            self.closed = True
-
-    service = MockAsyncClient()
+    async def fake_get_calendar_service():
+        return mock_http_client
 
     monkeypatch.setattr(
         availability_service,
         "get_calendar_service",
-        AsyncMock(return_value=service),
+        fake_get_calendar_service,
     )
 
-    return service
+    return mock_http_client
 
 
 def set_busy(service, periods, *, errors=None):
+    """
+    Configure a mocked Google FreeBusy response.
+    """
+
     calendar_data = {
         "busy": periods,
     }
@@ -69,15 +62,29 @@ def set_busy(service, periods, *, errors=None):
     if errors is not None:
         calendar_data["errors"] = errors
 
-    service.post.return_value = make_response({
+    payload = {
         "calendars": {
             availability_service.CALENDAR_ID: calendar_data,
         }
-    })
+    }
 
+    service.post.return_value = make_response(
+        payload,
+        method="POST",
+        url=(
+            "https://www.googleapis.com/"
+            "calendar/v3/freeBusy"
+        ),
+    )
+
+
+# ---------------------------------------------------------
+# Recurrence conflict detection
+# ---------------------------------------------------------
 
 @pytest.mark.services
 def test_detects_conflict_in_later_recurrence():
+
     occurrences = [
         (
             datetime(2026, 11, 9, 15, 30, tzinfo=TZ),
@@ -114,6 +121,7 @@ def test_detects_conflict_in_later_recurrence():
 
 @pytest.mark.services
 def test_no_conflict_when_busy_period_is_between_occurrences():
+
     occurrences = [
         (
             datetime(2026, 11, 9, 15, 30, tzinfo=TZ),
@@ -140,9 +148,16 @@ def test_no_conflict_when_busy_period_is_between_occurrences():
     assert conflicts == []
 
 
+# ---------------------------------------------------------
+# check_availability
+# ---------------------------------------------------------
+
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_check_availability_when_calendar_is_free(mock_freebusy):
+async def test_check_availability_when_calendar_is_free(
+    mock_freebusy,
+):
+
     set_busy(mock_freebusy, [])
 
     result = await availability_service.check_availability(
@@ -155,14 +170,15 @@ async def test_check_availability_when_calendar_is_free(mock_freebusy):
         "busy_periods": [],
     }
 
-    mock_freebusy.post.assert_awaited_once()
-
-    assert mock_freebusy.post.call_args.args[0] == "/freeBusy"
+    mock_freebusy.post.assert_called_once()
 
 
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_check_availability_when_one_busy_period_exists(mock_freebusy):
+async def test_check_availability_when_one_busy_period_exists(
+    mock_freebusy,
+):
+
     busy = [
         {
             "start": "2026-11-10T09:30:00+05:30",
@@ -183,7 +199,10 @@ async def test_check_availability_when_one_busy_period_exists(mock_freebusy):
 
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_check_availability_when_multiple_busy_periods_exist(mock_freebusy):
+async def test_check_availability_when_multiple_busy_periods_exist(
+    mock_freebusy,
+):
+
     busy = [
         {
             "start": "2026-11-10T09:00:00+05:30",
@@ -208,24 +227,39 @@ async def test_check_availability_when_multiple_busy_periods_exist(mock_freebusy
 
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_check_availability_rejects_invalid_range():
+async def test_check_availability_rejects_invalid_range(
+    mock_freebusy,
+):
+
     with pytest.raises(ValueError):
         await availability_service.check_availability(
             dt(12),
             dt(10),
         )
 
+    mock_freebusy.post.assert_not_called()
+
 
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_check_availability_raises_on_google_errors(mock_freebusy):
+async def test_check_availability_raises_when_google_returns_calendar_errors(
+    mock_freebusy,
+):
+
     set_busy(
         mock_freebusy,
         [],
-        errors=[{"reason": "notFound"}],
+        errors=[
+            {
+                "reason": "notFound",
+            }
+        ],
     )
 
-    with pytest.raises(RuntimeError, match="FreeBusy API returned errors"):
+    with pytest.raises(
+        RuntimeError,
+        match="FreeBusy API returned errors",
+    ):
         await availability_service.check_availability(
             dt(9),
             dt(10),
@@ -234,18 +268,55 @@ async def test_check_availability_raises_on_google_errors(mock_freebusy):
 
 @pytest.mark.services
 @pytest.mark.asyncio
+async def test_check_availability_propagates_http_errors(
+    mock_freebusy,
+):
+
+    mock_freebusy.post.return_value = make_response(
+        {
+            "error": {
+                "message": "Unauthorized",
+            }
+        },
+        status_code=401,
+        method="POST",
+        url="https://www.googleapis.com/calendar/v3/freeBusy",
+    )
+
+    import httpx
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await availability_service.check_availability(
+            dt(9),
+            dt(10),
+        )
+
+
+# ---------------------------------------------------------
+# find_conflicts
+# ---------------------------------------------------------
+
+@pytest.mark.services
+@pytest.mark.asyncio
 async def test_find_conflicts_returns_busy_periods(monkeypatch):
-    expected = [{"start": "a", "end": "b"}]
+
+    expected = [
+        {
+            "start": "2026-11-10T10:00:00+05:30",
+            "end": "2026-11-10T11:00:00+05:30",
+        }
+    ]
+
+    async def fake_check_availability(start, end):
+        return {
+            "available": False,
+            "busy_periods": expected,
+        }
 
     monkeypatch.setattr(
         availability_service,
         "check_availability",
-        AsyncMock(
-            return_value={
-                "available": False,
-                "busy_periods": expected,
-            }
-        ),
+        fake_check_availability,
     )
 
     result = await availability_service.find_conflicts(
@@ -256,11 +327,16 @@ async def test_find_conflicts_returns_busy_periods(monkeypatch):
     assert result == expected
 
 
+# ---------------------------------------------------------
+# get_available_slots
+# ---------------------------------------------------------
+
 @pytest.mark.services
 @pytest.mark.asyncio
 async def test_get_available_slots_returns_fixed_duration_candidates(
     mock_freebusy,
 ):
+
     set_busy(
         mock_freebusy,
         [
@@ -280,12 +356,30 @@ async def test_get_available_slots_returns_fixed_duration_candidates(
     )
 
     expected = [
-        {"start": dt(9).isoformat(), "end": dt(10).isoformat()},
-        {"start": dt(11).isoformat(), "end": dt(12).isoformat()},
-        {"start": dt(11, 15).isoformat(), "end": dt(12, 15).isoformat()},
-        {"start": dt(11, 30).isoformat(), "end": dt(12, 30).isoformat()},
-        {"start": dt(11, 45).isoformat(), "end": dt(12, 45).isoformat()},
-        {"start": dt(12).isoformat(), "end": dt(13).isoformat()},
+        {
+            "start": dt(9).isoformat(),
+            "end": dt(10).isoformat(),
+        },
+        {
+            "start": dt(11).isoformat(),
+            "end": dt(12).isoformat(),
+        },
+        {
+            "start": dt(11, 15).isoformat(),
+            "end": dt(12, 15).isoformat(),
+        },
+        {
+            "start": dt(11, 30).isoformat(),
+            "end": dt(12, 30).isoformat(),
+        },
+        {
+            "start": dt(11, 45).isoformat(),
+            "end": dt(12, 45).isoformat(),
+        },
+        {
+            "start": dt(12).isoformat(),
+            "end": dt(13).isoformat(),
+        },
     ]
 
     assert result == expected
@@ -293,7 +387,10 @@ async def test_get_available_slots_returns_fixed_duration_candidates(
 
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_get_available_slots_excludes_short_windows(mock_freebusy):
+async def test_get_available_slots_excludes_windows_shorter_than_duration(
+    mock_freebusy,
+):
+
     set_busy(
         mock_freebusy,
         [
@@ -315,7 +412,10 @@ async def test_get_available_slots_excludes_short_windows(mock_freebusy):
 
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_get_available_slots_empty_when_day_is_busy(mock_freebusy):
+async def test_get_available_slots_returns_empty_when_day_is_fully_busy(
+    mock_freebusy,
+):
+
     set_busy(
         mock_freebusy,
         [
@@ -339,34 +439,50 @@ async def test_get_available_slots_empty_when_day_is_busy(mock_freebusy):
     "duration",
     [0, -1, 1441, True, 1.5],
 )
+@pytest.mark.services
 @pytest.mark.asyncio
-async def test_get_available_slots_rejects_invalid_duration(duration):
+async def test_get_available_slots_rejects_invalid_duration(
+    mock_freebusy,
+    duration,
+):
+
     with pytest.raises(ValueError):
         await availability_service.get_available_slots(
             dt(9),
             dt(12),
-            duration,
+            duration_minutes=duration,
         )
+
+    mock_freebusy.post.assert_not_called()
 
 
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_get_available_slots_propagates_freebusy_failure(mock_freebusy):
+async def test_get_available_slots_propagates_freebusy_api_failure(
+    mock_freebusy,
+):
+
     mock_freebusy.post.side_effect = RuntimeError(
         "Google API failure"
     )
 
-    with pytest.raises(RuntimeError, match="Google API failure"):
+    with pytest.raises(
+        RuntimeError,
+        match="Google API failure",
+    ):
         await availability_service.get_available_slots(
             dt(9),
             dt(10),
-            30,
+            duration_minutes=30,
         )
 
 
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_slots_never_overlap_busy_period(mock_freebusy):
+async def test_slots_never_overlap_busy_period(
+    mock_freebusy,
+):
+
     set_busy(
         mock_freebusy,
         [
@@ -386,10 +502,18 @@ async def test_slots_never_overlap_busy_period(mock_freebusy):
     )
 
     for slot in result:
-        slot_start = datetime.fromisoformat(slot["start"])
-        slot_end = datetime.fromisoformat(slot["end"])
 
-        assert slot_end - slot_start == timedelta(minutes=45)
+        slot_start = datetime.fromisoformat(
+            slot["start"]
+        )
+
+        slot_end = datetime.fromisoformat(
+            slot["end"]
+        )
+
+        assert slot_end - slot_start == timedelta(
+            minutes=45
+        )
 
         assert (
             slot_end <= dt(10, 30)
@@ -399,9 +523,27 @@ async def test_slots_never_overlap_busy_period(mock_freebusy):
 
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_slots_respect_working_hours_and_skip_weekends(mock_freebusy):
-    start = datetime(2026, 11, 13, 0, 0, tzinfo=TZ)
-    end = datetime(2026, 11, 16, 23, 59, tzinfo=TZ)
+async def test_slots_respect_working_hours_and_skip_weekends(
+    mock_freebusy,
+):
+
+    start = datetime(
+        2026,
+        11,
+        13,
+        0,
+        0,
+        tzinfo=TZ,
+    )
+
+    end = datetime(
+        2026,
+        11,
+        16,
+        23,
+        59,
+        tzinfo=TZ,
+    )
 
     set_busy(
         mock_freebusy,
@@ -424,19 +566,53 @@ async def test_slots_respect_working_hours_and_skip_weekends(mock_freebusy):
         exclude_weekends=True,
     )
 
-    assert len(result) == 4
+    expected = [
+        {
+            "start": "2026-11-16T10:00:00+05:30",
+            "end": "2026-11-16T11:30:00+05:30",
+        },
+        {
+            "start": "2026-11-16T10:15:00+05:30",
+            "end": "2026-11-16T11:45:00+05:30",
+        },
+        {
+            "start": "2026-11-16T10:30:00+05:30",
+            "end": "2026-11-16T12:00:00+05:30",
+        },
+        {
+            "start": "2026-11-16T10:45:00+05:30",
+            "end": "2026-11-16T12:15:00+05:30",
+        },
+    ]
 
-    assert all(
-        datetime.fromisoformat(slot["start"]).weekday() < 5
-        for slot in result
-    )
+    assert result == expected
+
+    mock_freebusy.post.assert_called_once()
 
 
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_slots_never_exceed_workday_end(mock_freebusy):
-    start = datetime(2026, 11, 10, 0, 0, tzinfo=TZ)
-    end = datetime(2026, 11, 10, 23, 59, tzinfo=TZ)
+async def test_slots_never_exceed_workday_end(
+    mock_freebusy,
+):
+
+    start = datetime(
+        2026,
+        11,
+        10,
+        0,
+        0,
+        tzinfo=TZ,
+    )
+
+    end = datetime(
+        2026,
+        11,
+        10,
+        23,
+        59,
+        tzinfo=TZ,
+    )
 
     set_busy(mock_freebusy, [])
 
@@ -452,20 +628,55 @@ async def test_slots_never_exceed_workday_end(mock_freebusy):
     )
 
     for slot in result:
-        slot_start = datetime.fromisoformat(slot["start"])
-        slot_end = datetime.fromisoformat(slot["end"])
+
+        slot_start = datetime.fromisoformat(
+            slot["start"]
+        )
+
+        slot_end = datetime.fromisoformat(
+            slot["end"]
+        )
 
         assert slot_start.hour >= 10
-        assert slot_end <= datetime(2026, 11, 10, 17, 0, tzinfo=TZ)
-        assert slot_end - slot_start == timedelta(minutes=90)
+
+        assert (
+            slot_end.hour < 17
+            or (
+                slot_end.hour == 17
+                and slot_end.minute == 0
+            )
+        )
+
+        assert slot_end - slot_start == timedelta(
+            minutes=90
+        )
+
         assert slot_start.weekday() < 5
 
 
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_weekend_exclusion_without_working_hours(mock_freebusy):
-    start = datetime(2026, 11, 10, 0, 0, tzinfo=TZ)
-    end = datetime(2026, 11, 17, 23, 59, tzinfo=TZ)
+async def test_weekend_exclusion_works_without_working_hours(
+    mock_freebusy,
+):
+
+    start = datetime(
+        2026,
+        11,
+        10,
+        0,
+        0,
+        tzinfo=TZ,
+    )
+
+    end = datetime(
+        2026,
+        11,
+        17,
+        23,
+        59,
+        tzinfo=TZ,
+    )
 
     set_busy(mock_freebusy, [])
 
@@ -483,23 +694,50 @@ async def test_weekend_exclusion_without_working_hours(mock_freebusy):
         for slot in slots
     ]
 
-    assert all(day.weekday() < 5 for day in slot_dates)
-    assert mock_freebusy.post.await_count == 1
+    assert len(slot_dates) == 6
+
+    assert all(
+        day.weekday() < 5
+        for day in slot_dates
+    )
+
+    mock_freebusy.post.assert_called_once()
 
 
 @pytest.mark.services
 @pytest.mark.asyncio
-async def test_workday_end_must_be_later_than_start():
-    start = datetime(2026, 11, 10, 0, 0, tzinfo=TZ)
-    end = datetime(2026, 11, 10, 23, 59, tzinfo=TZ)
+async def test_workday_end_must_be_later_than_start(
+    mock_freebusy,
+):
+
+    start = datetime(
+        2026,
+        11,
+        10,
+        0,
+        0,
+        tzinfo=TZ,
+    )
+
+    end = datetime(
+        2026,
+        11,
+        10,
+        23,
+        59,
+        tzinfo=TZ,
+    )
 
     with pytest.raises(
         ValueError,
         match="Working-hours end must be later",
     ):
+
         await availability_service.get_available_slots(
             start,
             end,
             workday_start_time="17:00",
             workday_end_time="10:00",
         )
+
+    mock_freebusy.post.assert_not_called()

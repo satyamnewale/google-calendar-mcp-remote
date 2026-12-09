@@ -75,3 +75,28 @@ def test_permission_error_is_reported_as_authentication_error():
     assert parsed["success"] is False
     assert parsed["error"]["code"] == "AUTHENTICATION_REQUIRED"
     assert parsed["error"]["retryable"] is False
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_async_function_returns_result():
+
+    @handle_tool_errors
+    async def sample_tool():
+        return {"success": True}
+
+    result = await sample_tool()
+
+    assert result == {"success": True}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_async_function_exception_converted_to_tool_error():
+
+    @handle_tool_errors
+    async def sample_tool():
+        raise ValueError("Invalid date")
+
+    with pytest.raises(ToolError):
+        await sample_tool()

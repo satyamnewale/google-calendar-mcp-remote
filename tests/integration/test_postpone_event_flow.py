@@ -111,7 +111,7 @@ async def test_postpone_event_invalid_id():
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_postpone_event_missing_end():
-    with pytest.raises(TypeError):
+    with pytest.raises(ToolError):
         await server.postpone_calendar_event(
             event_id="event_001",
             new_start="2026-11-12T10:00:00+05:30",

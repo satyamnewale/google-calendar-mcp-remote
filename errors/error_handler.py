@@ -1,6 +1,6 @@
 import json
 import logging
-
+import inspect
 from functools import wraps
 
 from pydantic import ValidationError
@@ -276,15 +276,32 @@ def handle_error(exc: Exception) -> str:
     )
 
 def handle_tool_errors(func):
-    """Decorator for consistent error handling across MCP tools."""
+    """
+    Handle errors consistently for both synchronous
+    and asynchronous functions.
+    """
+
+    if inspect.iscoroutinefunction(func):
+
+        @wraps(func)
+        async def async_wrapper(*args, **kwargs):
+            try:
+                return await func(*args, **kwargs)
+
+            except Exception as exc:
+                error_message = handle_error(exc)
+                raise ToolError(error_message) from exc
+
+        return async_wrapper
 
     @wraps(func)
-    async def wrapper(*args, **kwargs):
+    def sync_wrapper(*args, **kwargs):
         try:
-            return await func(*args, **kwargs)
+            return func(*args, **kwargs)
 
         except Exception as exc:
             error_message = handle_error(exc)
             raise ToolError(error_message) from exc
 
-    return wrapper
+    return sync_wrapper
+
