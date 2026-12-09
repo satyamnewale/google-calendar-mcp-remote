@@ -29,7 +29,7 @@ from errors.exceptions import (
     ConfirmationRequiredError
 )
 
-def create_event(
+async def create_event(
     title: str,
     start: datetime | date,
     end: datetime | date | None = None,
@@ -111,10 +111,10 @@ def create_event(
 
         event_body["recurrence"] = recurrence
 
-    return insert_calendar_event(event_body)
+    return await insert_calendar_event(event_body)
 
 
-def update_event(event_id: str, updates: dict):
+async def update_event(event_id: str, updates: dict):
 
     validate_event_update(updates)
 
@@ -122,7 +122,7 @@ def update_event(event_id: str, updates: dict):
 
     if "recurrence" in updates:
 
-        existing_event = get_event_by_id(event_id)
+        existing_event = await get_event_by_id(event_id)
 
         is_all_day = (
             "date" in existing_event.get("start", {})
@@ -134,19 +134,19 @@ def update_event(event_id: str, updates: dict):
         )
 
     if existing_event is not None:
-        return update_calendar_event(
+        return await update_calendar_event(
             event_id=event_id,
             updates=updates,
             existing_event=existing_event,
         )
 
-    return update_calendar_event(
+    return await update_calendar_event(
         event_id=event_id,
         updates=updates,
     )
 
 
-def delete_event(
+async def delete_event(
     event_id: str,
     confirmed: bool = False,
     recurrence_scope: str | None = None,
@@ -163,7 +163,7 @@ def delete_event(
             "Event deletion requires explicit user confirmation."
         )
 
-    existing = get_event_by_id(event_id)
+    existing = await get_event_by_id(event_id)
 
     if existing.get("status") == "cancelled":
         raise EventAlreadyCancelledError(
@@ -189,24 +189,24 @@ def delete_event(
             "The selected event is not a recurring master event."
         )
 
-    return delete_calendar_event(
+    return await delete_calendar_event(
         event_id,
         existing_event=existing,
     )
 
 
-def get_event_details(event_id: str):
-    return get_event_by_id(event_id)
+async def get_event_details(event_id: str):
+    return await get_event_by_id(event_id)
 
 
-def postpone_event(
+async def postpone_event(
     event_id: str,
     new_start: datetime | date,
     new_end: datetime | date,
     existing_event: dict | None = None,
 ):
     if existing_event is None:
-        existing_event = get_event_by_id(event_id)
+        existing_event = await get_event_by_id(event_id)
 
     if existing_event.get("status") == "cancelled":
         raise ValueError(
@@ -265,7 +265,7 @@ def postpone_event(
             },
         }
 
-    return update_calendar_event(
+    return await update_calendar_event(
         event_id=event_id,
         updates=updates,
         existing_event=existing_event,

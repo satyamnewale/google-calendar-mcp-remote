@@ -105,10 +105,10 @@ def _get_event_dates(
     return []
 
 
-def count_events_in_range(start_date, end_date):
+async def count_events_in_range(start_date, end_date):
     """Count non-cancelled events within a date range."""
 
-    events = list_events_in_range(
+    events = await list_events_in_range(
         start_date,
         end_date,
     )
@@ -120,10 +120,10 @@ def count_events_in_range(start_date, end_date):
     )
 
 
-def get_daily_schedule(day: str):
+async def get_daily_schedule(day: str):
     """Return the events overlapping a calendar day."""
 
-    events = get_event_for_day(day)
+    events =await get_event_for_day(day)
 
     return {
         "date": day,
@@ -132,12 +132,12 @@ def get_daily_schedule(day: str):
     }
 
 
-def get_weekly_schedule(week: str | None = None):
+async def get_weekly_schedule(week: str | None = None):
     """Return weekly events grouped under every day they occupy."""
 
     week_start, week_end = get_week_range(week)
 
-    events = get_event_for_week(week)
+    events = await get_event_for_week(week)
 
     grouped = {}
 
@@ -164,12 +164,12 @@ def get_weekly_schedule(week: str | None = None):
     }
 
 
-def get_monthly_overview(month: str | None = None):
+async def get_monthly_overview(month: str | None = None):
     """Return event counts grouped by every date they occupy."""
 
     month_start, month_end = get_month_range(month)
 
-    events = get_event_for_month(month)
+    events =await get_event_for_month(month)
 
     counts = Counter()
 
@@ -190,7 +190,7 @@ def get_monthly_overview(month: str | None = None):
     }
 
 
-def get_calendar_summary(
+async def get_calendar_summary(
     period: str,
     value: str | None = None,
 ):
@@ -199,15 +199,15 @@ def get_calendar_summary(
     period = period.lower()
 
     if period == "day":
-        return get_daily_schedule(
+        return await get_daily_schedule(
             value or "today"
         )
 
     if period == "week":
-        return get_weekly_schedule(value)
+        return await get_weekly_schedule(value)
 
     if period == "month":
-        return get_monthly_overview(value)
+        return await get_monthly_overview(value)
 
     raise ValueError(
         "Period must be day, week, or month."

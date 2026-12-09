@@ -9,6 +9,7 @@ _ACTIVE_TIMEZONE: ContextVar[ZoneInfo | None] = ContextVar(
     default=None,
 )
 
+
 def get_active_timezone() -> ZoneInfo | None:
     """Return the timezone active for the current tool request."""
     return _ACTIVE_TIMEZONE.get()
@@ -24,24 +25,24 @@ def with_calendar_timezone(func):
     """
 
     @wraps(func)
-    def wrapper(*args, **kwargs):
+    async def wrapper(*args, **kwargs):
         try:
-            access_token = get_access_token()
+            access_token = await get_access_token()
 
         except Exception:
             # Allows local unit tests and direct function calls
             # to use the configured fallback timezone.
-            return func(*args, **kwargs)
+            return await func(*args, **kwargs)
 
         if access_token is None or not getattr(access_token, "token", None):
-            return func(*args, **kwargs)
+            return await func(*args, **kwargs)
 
-        timezone = get_calendar_timezone()
+        timezone = await get_calendar_timezone()
 
         context_token = _ACTIVE_TIMEZONE.set(timezone)
 
         try:
-            return func(*args, **kwargs)
+            return await func(*args, **kwargs)
 
         finally:
             _ACTIVE_TIMEZONE.reset(context_token)

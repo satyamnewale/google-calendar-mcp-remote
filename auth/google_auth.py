@@ -1,15 +1,16 @@
-
 from fastmcp.server.dependencies import get_access_token
-from google.oauth2.credentials import Credentials
-from googleapiclient.discovery import build
+from httpx import AsyncClient, Timeout
 
 
-def get_calendar_credentials() -> Credentials:
+GOOGLE_CALENDAR_BASE_URL = "https://www.googleapis.com/calendar/v3"
+
+
+async def get_calendar_credentials() -> str:
     """
     Retrieve the authenticated user's Google access token
     from the current FastMCP request.
     """
-    access_token = get_access_token()
+    access_token = await get_access_token()
 
     if access_token is None or not access_token.token:
         raise PermissionError(
@@ -17,23 +18,24 @@ def get_calendar_credentials() -> Credentials:
             "Please authorize your Google account first."
         )
 
-    return Credentials(
-        token=access_token.token,
-        token_uri="https://oauth2.googleapis.com/token",
-    )
+    return access_token.token
 
 
-def get_calendar_service():
+async def get_calendar_service() -> AsyncClient:
     """
-    Create a Google Calendar API client for the authenticated user.
+    Create an asynchronous Google Calendar API client for the
+    authenticated user.
+
     A new client is created for every call to prevent credentials
     from being shared between users.
     """
-    credentials = get_calendar_credentials()
+    access_token = await get_calendar_credentials()
 
-    return build(
-        "calendar",
-        "v3",
-        credentials=credentials,
-        cache_discovery=False,
+    return AsyncClient(
+        base_url=GOOGLE_CALENDAR_BASE_URL,
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Accept": "application/json",
+        },
+        timeout=Timeout(30.0),
     )

@@ -1,5 +1,5 @@
-
 from datetime import datetime
+from urllib.parse import quote
 
 from auth.google_auth import get_calendar_service
 
@@ -15,54 +15,64 @@ from errors.exceptions import (
 )
 
 
-def list_calendars():
+async def list_calendars():
     """
     Retrieve all calendars accessible to the authenticated user.
 
     Google Calendar returns calendar lists in pages. Follow the
     nextPageToken until all accessible calendars have been retrieved.
     """
-    service = get_calendar_service()
+    async with await get_calendar_service() as service:
 
-    calendars = []
-    page_token = None
-    seen_page_tokens = set()
+        calendars = []
+        page_token = None
+        seen_page_tokens = set()
 
-    while True:
-        response = service.calendarList().list(
-            maxResults=250,
-            pageToken=page_token,
-        ).execute()
-
-        calendars.extend(response.get("items", []))
-
-        next_page_token = response.get("nextPageToken")
-
-        if not next_page_token:
-            break
-
-        if next_page_token in seen_page_tokens:
-            raise RuntimeError(
-                "Google Calendar returned a repeated calendar-list "
-                "page token. Pagination was stopped to prevent a loop."
+        while True:
+            response = await service.get(
+                "/users/me/calendarList",
+                params={
+                    "maxResults": 250,
+                    "pageToken": page_token,
+                },
             )
 
-        seen_page_tokens.add(next_page_token)
-        page_token = next_page_token
+            response.raise_for_status()
+            result = response.json()
 
-    return calendars
+            calendars.extend(result.get("items", []))
+
+            next_page_token = result.get("nextPageToken")
+
+            if not next_page_token:
+                break
+
+            if next_page_token in seen_page_tokens:
+                raise RuntimeError(
+                    "Google Calendar returned a repeated calendar-list "
+                    "page token. Pagination was stopped to prevent a loop."
+                )
+
+            seen_page_tokens.add(next_page_token)
+            page_token = next_page_token
+
+        return calendars
 
 
-def get_event_by_id(event_id: str, calendar_id=CALENDAR_ID):
-    service = get_calendar_service()
+async def get_event_by_id(event_id: str, calendar_id=CALENDAR_ID):
+    async with await get_calendar_service() as service:
 
-    return service.events().get(
-        calendarId=calendar_id,
-        eventId=event_id,
-    ).execute()
+        response = await service.get(
+            f"/calendars/{quote(str(calendar_id), safe='')}/events/"
+            f"{quote(str(event_id), safe='')}"
+        )
+
+        response.raise_for_status()
+
+        return response.json()
 
 
-def list_events_in_range(
+async def list_events_in_range(
     start_date: datetime,
     end_date: datetime,
     calendar_id=CALENDAR_ID,
@@ -100,58 +110,67 @@ def list_events_in_range(
             f"max_results must be between 1 and {MAX_RESULTS_LIMIT}."
         )
 
-    service = get_calendar_service()
+    async with await get_calendar_service() as service:
 
-    events = []
-    page_token = None
+        events = []
+        page_token = None
 
-    while True:
-        remaining = max_results - len(events)
+        while True:
+            remaining = max_results - len(events)
 
-        page_size = min(remaining, 2500)
+            page_size = min(remaining, 2500)
 
-        response = service.events().list(
-            calendarId=calendar_id,
-            timeMin=start_date.isoformat(),
-            timeMax=end_date.isoformat(),
-            singleEvents=True,
-            orderBy="startTime",
-            showDeleted=include_cancelled,
-            maxResults=page_size,
-            pageToken=page_token,
-        ).execute()
-
-        events.extend(response.get("items", []))
-
-        next_page_token = response.get("nextPageToken")
-
-        if next_page_token and len(events) >= max_results:
-            raise CalendarResultLimitExceededError(
-                f"More than {max_results} events match the requested "
-                "range. Narrow the date range or increase the configured limit."
+            response = await service.get(
+                f"/calendars/{quote(str(calendar_id), safe='')}/events",
+                params={
+                    "timeMin": start_date.isoformat(),
+                    "timeMax": end_date.isoformat(),
+                    "singleEvents": True,
+                    "orderBy": "startTime",
+                    "showDeleted": include_cancelled,
+                    "maxResults": page_size,
+                    "pageToken": page_token,
+                },
             )
 
-        if not next_page_token:
-            break
+            response.raise_for_status()
+            result = response.json()
 
-        page_token = next_page_token
+            events.extend(result.get("items", []))
 
-    return events
+            next_page_token = result.get("nextPageToken")
+
+            if next_page_token and len(events) >= max_results:
+                raise CalendarResultLimitExceededError(
+                    f"More than {max_results} events match the requested "
+                    "range. Narrow the date range or increase the configured limit."
+                )
+
+            if not next_page_token:
+                break
+
+            page_token = next_page_token
+
+        return events
 
 
-def insert_calendar_event(
+async def insert_calendar_event(
     event_body: dict,
     calendar_id=CALENDAR_ID,
 ):
-    service = get_calendar_service()
+    async with await get_calendar_service() as service:
 
-    return service.events().insert(
-        calendarId=calendar_id,
-        body=event_body,
-    ).execute()
+        response = await service.post(
+            f"/calendars/{quote(str(calendar_id), safe='')}/events",
+            json=event_body,
+        )
+
+        response.raise_for_status()
+
+        return response.json()
 
 
-def update_calendar_event(
+async def update_calendar_event(
     event_id: str,
     updates: dict,
     calendar_id=CALENDAR_ID,
@@ -163,37 +182,43 @@ def update_calendar_event(
     Uses the event ETag to prevent overwriting changes made
     by another client after the GET operation.
     """
-    service = get_calendar_service()
+    async with await get_calendar_service() as service:
 
-    if existing_event is None:
-        existing_event = service.events().get(
-            calendarId=calendar_id,
-            eventId=event_id,
-        ).execute()
-
-    etag = existing_event.get("etag")
-
-    if not etag:
-        raise CalendarConcurrencyError(
-            "Cannot safely update this event because its ETag is missing. "
-            "Retrieve the event again before updating."
+        event_url = (
+            f"/calendars/{quote(str(calendar_id), safe='')}/events/"
+            f"{quote(str(event_id), safe='')}"
         )
 
-    updated_event = existing_event.copy()
-    updated_event.update(updates)
+        if existing_event is None:
+            response = await service.get(event_url)
+            response.raise_for_status()
+            existing_event = response.json()
 
-    request = service.events().update(
-        calendarId=calendar_id,
-        eventId=event_id,
-        body=updated_event,
-    )
+        etag = existing_event.get("etag")
 
-    request.headers["If-Match"] = etag
+        if not etag:
+            raise CalendarConcurrencyError(
+                "Cannot safely update this event because its ETag is missing. "
+                "Retrieve the event again before updating."
+            )
 
-    return request.execute()
+        updated_event = existing_event.copy()
+        updated_event.update(updates)
+
+        response = await service.put(
+            event_url,
+            json=updated_event,
+            headers={
+                "If-Match": etag,
+            },
+        )
+
+        response.raise_for_status()
+
+        return response.json()
 
 
-def delete_calendar_event(
+async def delete_calendar_event(
     event_id: str,
     calendar_id=CALENDAR_ID,
     existing_event: dict | None = None,
@@ -201,33 +226,37 @@ def delete_calendar_event(
     """
     Delete an event only if it has not changed since retrieval.
     """
-    service = get_calendar_service()
+    async with await get_calendar_service() as service:
 
-    if existing_event is None:
-        existing_event = service.events().get(
-            calendarId=calendar_id,
-            eventId=event_id,
-        ).execute()
-
-    etag = existing_event.get("etag")
-
-    if not etag:
-        raise CalendarConcurrencyError(
-            "Cannot safely delete this event because its ETag is missing. "
-            "Retrieve the event again before deletion."
+        event_url = (
+            f"/calendars/{quote(str(calendar_id), safe='')}/events/"
+            f"{quote(str(event_id), safe='')}"
         )
 
-    request = service.events().delete(
-        calendarId=calendar_id,
-        eventId=event_id,
-    )
+        if existing_event is None:
+            response = await service.get(event_url)
+            response.raise_for_status()
+            existing_event = response.json()
 
-    request.headers["If-Match"] = etag
+        etag = existing_event.get("etag")
 
-    request.execute()
+        if not etag:
+            raise CalendarConcurrencyError(
+                "Cannot safely delete this event because its ETag is missing. "
+                "Retrieve the event again before deletion."
+            )
 
-    return {
-        "success": True,
-        "event_id": event_id,
-        "message": "Event deleted successfully.",
-    }
+        response = await service.delete(
+            event_url,
+            headers={
+                "If-Match": etag,
+            },
+        )
+
+        response.raise_for_status()
+
+        return {
+            "success": True,
+            "event_id": event_id,
+            "message": "Event deleted successfully.",
+        }

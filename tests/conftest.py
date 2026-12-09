@@ -1,6 +1,13 @@
-import pytest
-from unittest.mock import MagicMock
 import os
+from unittest.mock import AsyncMock, MagicMock
+from cryptography.fernet import Fernet
+import httpx
+import pytest
+
+
+# ---------------------------------------------------------
+# Test environment
+# ---------------------------------------------------------
 
 TEST_ENV = {
     "GOOGLE_CLIENT_ID": "test-client-id",
@@ -9,9 +16,7 @@ TEST_ENV = {
     "SUPABASE_DB_URL": (
         "postgresql://test:test@localhost:5432/test_db"
     ),
-    "OAUTH_ENCRYPTION_KEY": (
-        "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
-    ),
+    "OAUTH_ENCRYPTION_KEY": Fernet.generate_key().decode("utf-8"),
     "FASTMCP_JWT_SIGNING_KEY": (
         "test-jwt-signing-key-for-automated-tests-only"
     ),
@@ -20,23 +25,100 @@ TEST_ENV = {
 for key, value in TEST_ENV.items():
     os.environ.setdefault(key, value)
 
-@pytest.fixture
-def mock_calendar_service():
+# Always use a valid temporary Fernet key during tests.
+os.environ["OAUTH_ENCRYPTION_KEY"] = Fernet.generate_key().decode("utf-8")
+
+
+# ---------------------------------------------------------
+# HTTPX response factory
+# ---------------------------------------------------------
+
+def make_response(
+    data=None,
+    status_code=200,
+    method="GET",
+    url="https://www.googleapis.com/calendar/v3/test",
+):
     """
-    Mock Google Calendar API service.
+    Build an HTTPX response with an attached request.
+
+    HTTPX requires the request to be attached before
+    raise_for_status() can be called.
+    """
+
+    request = httpx.Request(
+        method=method,
+        url=url,
+    )
+
+    if status_code == 204:
+        return httpx.Response(
+            status_code=status_code,
+            request=request,
+        )
+
+    return httpx.Response(
+        status_code=status_code,
+        json=data if data is not None else {},
+        request=request,
+    )
+
+
+# ---------------------------------------------------------
+# Async HTTPX client mock
+# ---------------------------------------------------------
+
+class MockAsyncClient:
+    """
+    Mock asynchronous HTTPX client.
 
     Supports:
-    - events().get()
-    - events().list()
-    - events().insert()
-    - events().update()
-    - events().delete()
-    - freebusy().query()
+    - async with
+    - get()
+    - post()
+    - put()
+    - delete()
     """
 
+    def __init__(self):
+        self.get = AsyncMock()
+        self.post = AsyncMock()
+        self.put = AsyncMock()
+        self.delete = AsyncMock()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type,
+        exc_value,
+        traceback,
+    ):
+        return None
+
+
+@pytest.fixture
+def mock_http_client():
+    """
+    Reusable async HTTPX client mock.
+    """
+
+    return MockAsyncClient()
+
+
+# ---------------------------------------------------------
+# Legacy Google API mock
+#
+# Kept for integration tests or older tests that still
+# explicitly depend on mock_calendar_service.
+# New async HTTPX service tests should use mock_http_client.
+# ---------------------------------------------------------
+
+@pytest.fixture
+def mock_calendar_service():
     service = MagicMock()
 
-    # Mock Events API
     events = service.events.return_value
 
     events.get.return_value.execute.return_value = {
@@ -75,7 +157,6 @@ def mock_calendar_service():
 
     events.delete.return_value.execute.return_value = {}
 
-    # Mock FreeBusy API
     service.freebusy.return_value.query.return_value.execute.return_value = {
         "calendars": {
             "primary": {
@@ -87,10 +168,12 @@ def mock_calendar_service():
     return service
 
 
+# ---------------------------------------------------------
+# Sample event fixtures
+# ---------------------------------------------------------
+
 @pytest.fixture
 def sample_timed_event():
-    """A sample timed Google Calendar event."""
-
     return {
         "id": "test_event_001",
         "etag": '"test-etag-001"',
@@ -111,8 +194,6 @@ def sample_timed_event():
 
 @pytest.fixture
 def sample_all_day_event():
-    """A sample all-day Google Calendar event."""
-
     return {
         "id": "test_event_002",
         "summary": "Project Submission",
@@ -129,8 +210,6 @@ def sample_all_day_event():
 
 @pytest.fixture
 def sample_busy_periods():
-    """Sample busy periods returned by Google FreeBusy API."""
-
     return [
         {
             "start": "2026-11-10T10:00:00+05:30",
@@ -145,8 +224,6 @@ def sample_busy_periods():
 
 @pytest.fixture
 def sample_event_updates():
-    """Valid event fields for update tests."""
-
     return {
         "summary": "Updated Team Meeting",
         "description": "Updated meeting agenda",
