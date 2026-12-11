@@ -1,5 +1,6 @@
 from typing import Annotated, Literal
 from datetime import date, datetime, time as datetime_time
+from utils.datetime_utils import validate_event_start_not_in_past
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -241,6 +242,12 @@ class CreateEventSchema(StrictSchema):
     @model_validator(mode="after")
     def validate_recurrence(self):
 
+        validate_event_start_not_in_past(
+            value=self.start,
+            all_day=self.all_day,
+            field_name="Event start",
+        )
+                
         has_count = self.recurrence_count is not None
         has_until = self.recurrence_until is not None
         is_indefinite = self.recurrence_indefinite
@@ -354,6 +361,36 @@ class UpdateEventSchema(StrictSchema):
             raise ValueError(
                 f"Unsupported update fields: {', '.join(sorted(invalid_fields))}"
             )
+
+        if "start" in updates:
+
+            start = updates["start"]
+
+            if not isinstance(start, dict):
+                raise ValueError(
+                    "Updated start must be a Google Calendar date or dateTime object."
+                )
+
+            if "date" in start:
+
+                validate_event_start_not_in_past(
+                    value=start["date"],
+                    all_day=True,
+                    field_name="Updated event start",
+                )
+
+            elif "dateTime" in start:
+
+                validate_event_start_not_in_past(
+                    value=start["dateTime"],
+                    all_day=False,
+                    field_name="Updated event start",
+                )
+
+            else:
+                raise ValueError(
+                    "Updated start must contain either 'date' or 'dateTime'."
+                )
 
         return updates
 

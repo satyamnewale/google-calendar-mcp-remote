@@ -16,15 +16,17 @@ from utils.datetime_utils import (
     get_month_range,
     to_rfc3339,
     parse_search_range,
+    validate_event_start_not_in_past,
 )
 
 from utils import datetime_utils
+from config.settings import TIMEZONE as CONFIG_TIMEZONE
 
-TIMEZONE = ZoneInfo("Asia/Kolkata")
+TIMEZONE = ZoneInfo(CONFIG_TIMEZONE)
 
 @pytest.mark.unit
 def test_get_timezone():
-    assert get_timezone().key == "Asia/Kolkata"
+    assert get_timezone().key == TIMEZONE.key
 
 @pytest.mark.unit
 def test_get_now_returns_aware_datetime():
@@ -32,7 +34,7 @@ def test_get_now_returns_aware_datetime():
 
     assert isinstance(result, datetime)
     assert result.tzinfo is not None
-    assert result.tzinfo.key == "Asia/Kolkata"
+    assert result.tzinfo.key == TIMEZONE.key
 
 @pytest.mark.unit
 def test_parse_valid_date():
@@ -59,15 +61,20 @@ def test_parse_naive_datetime_assigns_timezone():
     result = parse_datetime("2026-11-10T10:00:00")
 
     assert result.tzinfo is not None
-    assert result.utcoffset() == timedelta(hours=5, minutes=30)
+    assert result.utcoffset() == datetime(
+        2026, 11, 10, 10, 0, tzinfo=TIMEZONE
+    ).utcoffset()
 
 @pytest.mark.unit
 def test_parse_utc_datetime_converts_to_local_timezone():
     result = parse_datetime("2026-11-10T04:30:00+00:00")
 
-    assert result.hour == 10
-    assert result.minute == 0
-    assert result.tzinfo.key == "Asia/Kolkata"
+    expected = datetime.fromisoformat(
+        "2026-11-10T04:30:00+00:00"
+    ).astimezone(TIMEZONE)
+
+    assert result == expected
+    assert result.tzinfo.key == TIMEZONE.key
 
 @pytest.mark.unit
 def test_parse_date_or_datetime_for_all_day_event():
@@ -153,9 +160,12 @@ def test_to_rfc3339():
     value = datetime(2026, 11, 10, 10, 0)
 
     result = to_rfc3339(value)
+    parsed = datetime.fromisoformat(result)
 
     assert "2026-11-10T10:00:00" in result
-    assert "+05:30" in result
+    assert parsed.utcoffset() == datetime(
+        2026, 11, 10, 10, 0, tzinfo=TIMEZONE
+    ).utcoffset()
 
 @pytest.mark.unit
 def test_parse_empty_date():
@@ -239,19 +249,18 @@ def test_parse_search_range_includes_entire_end_date():
 
 @pytest.mark.unit
 def test_parse_search_range_preserves_explicit_datetime():
-
     start, end = parse_search_range(
         "2026-11-10T10:00:00+05:30",
         "2026-11-10T11:00:00+05:30",
     )
 
     assert start == datetime(
-        2026, 11, 10, 10, 0,
+        2026, 11, 10, 4, 30,
         tzinfo=TIMEZONE,
     )
 
     assert end == datetime(
-        2026, 11, 10, 11, 0,
+        2026, 11, 10, 5, 30,
         tzinfo=TIMEZONE,
     )
 
@@ -274,3 +283,156 @@ def test_parse_search_range_rejects_invalid_range():
             "2026-11-30",
             "2026-11-10",
         )
+
+# --------------------------------------------------
+# PAST DATE / TIME VALIDATION
+# --------------------------------------------------
+
+@pytest.mark.unit
+def test_validate_event_start_rejects_past_all_day_date(monkeypatch):
+    fixed_now = datetime(
+        2026, 11, 10, 10, 0,
+        tzinfo=TIMEZONE,
+    )
+
+    monkeypatch.setattr(
+        datetime_utils,
+        "get_now",
+        lambda: fixed_now,
+    )
+
+    with pytest.raises(ValueError):
+        validate_event_start_not_in_past(
+            date(2026, 11, 9),
+            all_day=True,
+        )
+
+
+@pytest.mark.unit
+def test_validate_event_start_accepts_today_all_day_event(monkeypatch):
+    fixed_now = datetime(
+        2026, 11, 10, 10, 0,
+        tzinfo=TIMEZONE,
+    )
+
+    monkeypatch.setattr(
+        datetime_utils,
+        "get_now",
+        lambda: fixed_now,
+    )
+
+    result = validate_event_start_not_in_past(
+        date(2026, 11, 10),
+        all_day=True,
+    )
+
+    assert result == date(2026, 11, 10)
+
+
+@pytest.mark.unit
+def test_validate_event_start_accepts_future_all_day_date(monkeypatch):
+    fixed_now = datetime(
+        2026, 11, 10, 10, 0,
+        tzinfo=TIMEZONE,
+    )
+
+    monkeypatch.setattr(
+        datetime_utils,
+        "get_now",
+        lambda: fixed_now,
+    )
+
+    result = validate_event_start_not_in_past(
+        date(2026, 11, 11),
+        all_day=True,
+    )
+
+    assert result == date(2026, 11, 11)
+
+
+@pytest.mark.unit
+def test_validate_event_start_rejects_past_timed_datetime(monkeypatch):
+    fixed_now = datetime(
+        2026, 11, 10, 10, 0,
+        tzinfo=TIMEZONE,
+    )
+
+    monkeypatch.setattr(
+        datetime_utils,
+        "get_now",
+        lambda: fixed_now,
+    )
+
+    with pytest.raises(ValueError):
+        validate_event_start_not_in_past(
+            datetime(2026, 11, 9, 10, 0, tzinfo=TIMEZONE),
+            all_day=False,
+        )
+
+
+@pytest.mark.unit
+def test_validate_event_start_rejects_earlier_time_today(monkeypatch):
+    fixed_now = datetime(
+        2026, 11, 10, 10, 0,
+        tzinfo=TIMEZONE,
+    )
+
+    monkeypatch.setattr(
+        datetime_utils,
+        "get_now",
+        lambda: fixed_now,
+    )
+
+    with pytest.raises(ValueError):
+        validate_event_start_not_in_past(
+            datetime(2026, 11, 10, 9, 59, tzinfo=TIMEZONE),
+            all_day=False,
+        )
+
+
+@pytest.mark.unit
+def test_validate_event_start_accepts_later_time_today(monkeypatch):
+    fixed_now = datetime(
+        2026, 11, 10, 10, 0,
+        tzinfo=TIMEZONE,
+    )
+
+    monkeypatch.setattr(
+        datetime_utils,
+        "get_now",
+        lambda: fixed_now,
+    )
+
+    result = validate_event_start_not_in_past(
+        datetime(2026, 11, 10, 11, 0, tzinfo=TIMEZONE),
+        all_day=False,
+    )
+
+    assert result == datetime(
+        2026, 11, 10, 11, 0,
+        tzinfo=TIMEZONE,
+    )
+
+
+@pytest.mark.unit
+def test_validate_event_start_accepts_future_timed_datetime(monkeypatch):
+    fixed_now = datetime(
+        2026, 11, 10, 10, 0,
+        tzinfo=TIMEZONE,
+    )
+
+    monkeypatch.setattr(
+        datetime_utils,
+        "get_now",
+        lambda: fixed_now,
+    )
+
+    result = validate_event_start_not_in_past(
+        datetime(2026, 11, 11, 10, 0, tzinfo=TIMEZONE),
+        all_day=False,
+    )
+
+    assert result == datetime(
+        2026, 11, 11, 10, 0,
+        tzinfo=TIMEZONE,
+    )

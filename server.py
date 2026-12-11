@@ -29,11 +29,13 @@ from services.event_service import (
 )
 from services.event_search import search_events, find_similar_events
 from services.calendar_summary import get_calendar_summary
+
 from services.availability_service import (
     check_availability,
     get_available_slots,
     find_occurrence_conflicts,
 )
+
 from services.calendar_service import list_calendars
 
 from utils.datetime_utils import (
@@ -42,7 +44,9 @@ from utils.datetime_utils import (
     resolve_date_expression,
     get_timezone,
     parse_search_range,
+    validate_event_start_not_in_past,
 )
+
 from utils.recurrence_utils import (
     build_recurrence_rule,
     generate_occurrence_windows,
@@ -765,6 +769,7 @@ async def postpone_calendar_event(
     WORKING:
     - Retrieves the existing event.
     - Identifies its event type.
+    - Rejects a start date or time in the past.
     - Validates the new schedule.
     - Updates the event while preserving other properties.
 
@@ -796,15 +801,28 @@ async def postpone_calendar_event(
         parsed_start = resolve_date_expression(payload.new_start)
         parsed_end_inclusive = resolve_date_expression(payload.new_end)
 
+        validate_event_start_not_in_past(
+            parsed_start,
+            all_day=True,
+            field_name="New event start",
+        )
+
         if parsed_end_inclusive < parsed_start:
-            raise ValueError("The inclusive all-day end date cannot be before start.")
+            raise ValueError(
+                "The inclusive all-day end date cannot be before start."
+            )
 
         parsed_end = parsed_end_inclusive + timedelta(days=1)
 
     else:
         parsed_start = parse_datetime(payload.new_start)
         parsed_end = parse_datetime(payload.new_end)
-        parsed_end_inclusive = None
+
+        validate_event_start_not_in_past(
+            parsed_start,
+            all_day=False,
+            field_name="New event start",
+        )
 
     updated_event = await postpone_event(
         payload.event_id,
@@ -823,7 +841,10 @@ async def postpone_calendar_event(
             },
         }
 
-    return updated_event
+    return {
+        "success": True,
+        "event": updated_event,
+    }
 
 
 # ==================================================

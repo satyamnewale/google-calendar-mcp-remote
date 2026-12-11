@@ -16,7 +16,12 @@ from utils.validators import (
     validate_reminder,
 )
 
-from utils.datetime_utils import to_rfc3339, get_timezone
+from utils.datetime_utils import (
+    to_rfc3339,
+    get_timezone,
+    validate_event_start_not_in_past,
+)
+
 from utils.recurrence_utils import validate_recurrence_rule
 
 from config.settings import (
@@ -41,6 +46,12 @@ async def create_event(
 ):
     title = validate_title(title)
     validate_reminder(reminder_minutes)
+
+    validate_event_start_not_in_past(
+        start,
+        all_day=all_day,
+        field_name="Event start",
+    )
 
     if all_day:
         if isinstance(start, datetime):
@@ -103,7 +114,6 @@ async def create_event(
         event_body["location"] = location
 
     if recurrence:
-
         validate_recurrence_rule(
             recurrence,
             all_day=all_day,
@@ -117,6 +127,36 @@ async def create_event(
 async def update_event(event_id: str, updates: dict):
 
     validate_event_update(updates)
+
+    if "start" in updates:
+        start = updates["start"]
+
+        if not isinstance(start, dict):
+            raise ValueError(
+                "Updated start must be a Google Calendar date or dateTime object."
+            )
+
+        has_date = "date" in start
+        has_datetime = "dateTime" in start
+
+        if has_date == has_datetime:
+            raise ValueError(
+                "Updated start must contain exactly one of 'date' or 'dateTime'."
+            )
+
+        if has_date:
+            validate_event_start_not_in_past(
+                start["date"],
+                all_day=True,
+                field_name="Updated event start",
+            )
+
+        else:
+            validate_event_start_not_in_past(
+                start["dateTime"],
+                all_day=False,
+                field_name="Updated event start",
+            )
 
     existing_event = None
 
@@ -144,7 +184,6 @@ async def update_event(event_id: str, updates: dict):
         event_id=event_id,
         updates=updates,
     )
-
 
 async def delete_event(
     event_id: str,
@@ -214,6 +253,12 @@ async def postpone_event(
         )
 
     is_all_day = "date" in existing_event.get("start", {})
+
+    validate_event_start_not_in_past(
+        new_start,
+        all_day=is_all_day,
+        field_name="New event start",
+    )
 
     if is_all_day:
 

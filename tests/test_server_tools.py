@@ -2,12 +2,12 @@ from datetime import datetime, timedelta
 import inspect
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
-
+from fastmcp.exceptions import ToolError
 import pytest
 
 import server
 
-
+from utils import datetime_utils
 TZ = ZoneInfo("Asia/Kolkata")
 
 START = "2026-11-10T10:00:00+05:30"
@@ -15,6 +15,17 @@ END = "2026-11-10T11:00:00+05:30"
 NEW_START = "2026-11-12T10:00:00+05:30"
 NEW_END = "2026-11-12T11:00:00+05:30"
 
+# fixture
+@pytest.fixture(autouse=True)
+def freeze_calendar_time(monkeypatch):
+    monkeypatch.setattr(
+        datetime_utils,
+        "get_now",
+        lambda: datetime(
+            2026, 11, 1, 8, 0,
+            tzinfo=TZ,
+        ),
+    )
 
 @pytest.mark.unit
 def test_server_has_expected_tools():
@@ -455,7 +466,8 @@ async def test_postpone_timed_calendar_event():
             new_end=NEW_END,
         )
 
-    assert result == expected
+    assert result["success"] is True
+    assert result["event"] == expected
 
     mock_postpone.assert_awaited_once_with(
         "event_001",
@@ -758,3 +770,156 @@ async def test_get_calendar_list_returns_empty():
         return_value=[],
     ):
         assert await server.get_calendar_list() == []
+
+# --------------------------------------------------
+# SERVER CREATE EVENT PAST DATE / TIME VALIDATION
+# --------------------------------------------------
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_calendar_event_rejects_past_start():
+    with (
+        patch(
+            "server.check_availability",
+            new_callable=AsyncMock,
+        ) as mock_availability,
+        patch(
+            "server.create_event",
+            new_callable=AsyncMock,
+        ) as mock_create,
+        pytest.raises(Exception),
+    ):
+        await server.create_calendar_event(
+            title="Past Meeting",
+            start="2026-10-31T10:00:00+05:30",
+            end="2026-10-31T11:00:00+05:30",
+        )
+
+    mock_availability.assert_not_awaited()
+    mock_create.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_create_calendar_event_rejects_past_all_day_start():
+    with (
+        patch(
+            "server.check_availability",
+            new_callable=AsyncMock,
+        ) as mock_availability,
+        patch(
+            "server.create_event",
+            new_callable=AsyncMock,
+        ) as mock_create,
+        pytest.raises(Exception),
+    ):
+        await server.create_calendar_event(
+            title="Past All Day Event",
+            start="2026-10-31",
+            end="2026-11-01",
+            all_day=True,
+        )
+
+    mock_availability.assert_not_awaited()
+    mock_create.assert_not_awaited()
+
+
+# --------------------------------------------------
+# SERVER EDIT EVENT PAST DATE / TIME VALIDATION
+# --------------------------------------------------
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_edit_calendar_event_rejects_past_start():
+    with (
+        patch(
+            "server.update_event",
+            new_callable=AsyncMock,
+        ) as mock_update,
+        pytest.raises(Exception),
+    ):
+        await server.edit_calendar_event(
+            event_id="event_001",
+            updates={
+                "start": {
+                    "dateTime": "2026-10-31T10:00:00+05:30",
+                },
+                "end": {
+                    "dateTime": "2026-10-31T11:00:00+05:30",
+                },
+            },
+        )
+
+    mock_update.assert_not_awaited()
+
+
+# --------------------------------------------------
+# SERVER POSTPONE EVENT PAST DATE / TIME VALIDATION
+# --------------------------------------------------
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_postpone_timed_calendar_event_rejects_past_start():
+    existing = {
+        "id": "event_001",
+        "start": {
+            "dateTime": "2026-10-30T10:00:00+05:30",
+        },
+        "end": {
+            "dateTime": "2026-10-30T11:00:00+05:30",
+        },
+    }
+
+    with (
+        patch(
+            "server.get_event_details",
+            new_callable=AsyncMock,
+            return_value=existing,
+        ),
+        patch(
+            "server.postpone_event",
+            new_callable=AsyncMock,
+        ) as mock_postpone,
+        pytest.raises(ToolError),
+    ):
+        await server.postpone_calendar_event(
+            event_id="event_001",
+            new_start="2026-10-31T10:00:00+05:30",
+            new_end="2026-10-31T11:00:00+05:30",
+        )
+
+    mock_postpone.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_postpone_all_day_calendar_event_rejects_past_start():
+    existing = {
+        "id": "event_002",
+        "start": {
+            "date": "2026-10-30",
+        },
+        "end": {
+            "date": "2026-10-31",
+        },
+    }
+
+    with (
+        patch(
+            "server.get_event_details",
+            new_callable=AsyncMock,
+            return_value=existing,
+        ),
+        patch(
+            "server.postpone_event",
+            new_callable=AsyncMock,
+        ) as mock_postpone,
+        pytest.raises(ToolError),
+    ):
+        await server.postpone_calendar_event(
+            event_id="event_002",
+            new_start="2026-10-31",
+            new_end="2026-11-01",
+        )
+
+    mock_postpone.assert_not_awaited()

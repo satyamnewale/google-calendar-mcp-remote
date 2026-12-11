@@ -10,7 +10,7 @@ from errors.exceptions import (
     EventAlreadyCancelledError,
 )
 from services import event_service
-
+from utils import datetime_utils
 
 TZ = ZoneInfo("Asia/Kolkata")
 
@@ -25,6 +25,17 @@ def timed(day=10, hour=10):
         tzinfo=TZ,
     )
 
+# fixture
+@pytest.fixture(autouse=True)
+def freeze_calendar_time(monkeypatch):
+    monkeypatch.setattr(
+        datetime_utils,
+        "get_now",
+        lambda: datetime(
+            2026, 11, 1, 8, 0,
+            tzinfo=TZ,
+        ),
+    )
 
 @pytest.mark.services
 @pytest.mark.asyncio
@@ -547,3 +558,243 @@ async def test_postpone_rejects_cancelled_event():
             timed(day=12, hour=11),
             existing_event=existing,
         )
+
+# --------------------------------------------------
+# CREATE EVENT PAST DATE / TIME VALIDATION
+# --------------------------------------------------
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_create_event_rejects_past_all_day_date(monkeypatch):
+    mock_insert = AsyncMock()
+
+    monkeypatch.setattr(
+        event_service,
+        "insert_calendar_event",
+        mock_insert,
+    )
+
+    with pytest.raises(ValueError):
+        await event_service.create_event(
+            "Past All Day Event",
+            date(2026, 10, 31),
+            date(2026, 11, 1),
+            all_day=True,
+        )
+
+    mock_insert.assert_not_awaited()
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_create_event_rejects_past_timed_datetime(monkeypatch):
+    mock_insert = AsyncMock()
+
+    monkeypatch.setattr(
+        event_service,
+        "insert_calendar_event",
+        mock_insert,
+    )
+
+    with pytest.raises(ValueError):
+        await event_service.create_event(
+            "Past Timed Event",
+            datetime(2026, 10, 31, 10, 0, tzinfo=TZ),
+            datetime(2026, 10, 31, 11, 0, tzinfo=TZ),
+        )
+
+    mock_insert.assert_not_awaited()
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_create_event_rejects_earlier_time_today(monkeypatch):
+    mock_insert = AsyncMock()
+
+    monkeypatch.setattr(
+        event_service,
+        "insert_calendar_event",
+        mock_insert,
+    )
+
+    with pytest.raises(ValueError):
+        await event_service.create_event(
+            "Earlier Today",
+            datetime(2026, 11, 1, 7, 0, tzinfo=TZ),
+            datetime(2026, 11, 1, 8, 0, tzinfo=TZ),
+        )
+
+    mock_insert.assert_not_awaited()
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_create_event_accepts_future_time_today(monkeypatch):
+    mock_insert = AsyncMock(return_value={"id": "event_003"})
+
+    monkeypatch.setattr(
+        event_service,
+        "insert_calendar_event",
+        mock_insert,
+    )
+
+    result = await event_service.create_event(
+        "Later Today",
+        datetime(2026, 11, 1, 9, 0, tzinfo=TZ),
+        datetime(2026, 11, 1, 10, 0, tzinfo=TZ),
+    )
+
+    assert result["id"] == "event_003"
+    mock_insert.assert_awaited_once()
+
+
+# --------------------------------------------------
+# UPDATE EVENT START VALIDATION
+# --------------------------------------------------
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_update_event_rejects_past_all_day_start(monkeypatch):
+    mock_update = AsyncMock()
+
+    monkeypatch.setattr(
+        event_service,
+        "update_calendar_event",
+        mock_update,
+    )
+
+    with pytest.raises(ValueError):
+        await event_service.update_event(
+            "event_001",
+            {
+                "start": {
+                    "date": "2026-10-31",
+                },
+                "end": {
+                    "date": "2026-11-01",
+                },
+            },
+        )
+
+    mock_update.assert_not_awaited()
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_update_event_rejects_past_timed_start(monkeypatch):
+    mock_update = AsyncMock()
+
+    monkeypatch.setattr(
+        event_service,
+        "update_calendar_event",
+        mock_update,
+    )
+
+    with pytest.raises(ValueError):
+        await event_service.update_event(
+            "event_001",
+            {
+                "start": {
+                    "dateTime": "2026-10-31T10:00:00+05:30",
+                },
+                "end": {
+                    "dateTime": "2026-10-31T11:00:00+05:30",
+                },
+            },
+        )
+
+    mock_update.assert_not_awaited()
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_update_event_allows_metadata_update_for_old_event(monkeypatch):
+    expected = {"id": "event_001"}
+
+    mock_update = AsyncMock(return_value=expected)
+
+    monkeypatch.setattr(
+        event_service,
+        "update_calendar_event",
+        mock_update,
+    )
+
+    result = await event_service.update_event(
+        "event_001",
+        {
+            "summary": "Updated old event",
+        },
+    )
+
+    assert result == expected
+    mock_update.assert_awaited_once()
+
+
+# --------------------------------------------------
+# POSTPONE EVENT PAST DATE / TIME VALIDATION
+# --------------------------------------------------
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_postpone_event_rejects_past_all_day_date(monkeypatch):
+    existing = {
+        "id": "event_001",
+        "status": "confirmed",
+        "start": {
+            "date": "2026-10-30",
+        },
+        "end": {
+            "date": "2026-10-31",
+        },
+    }
+
+    mock_update = AsyncMock()
+
+    monkeypatch.setattr(
+        event_service,
+        "update_calendar_event",
+        mock_update,
+    )
+
+    with pytest.raises(ValueError):
+        await event_service.postpone_event(
+            "event_001",
+            date(2026, 10, 31),
+            date(2026, 11, 1),
+            existing_event=existing,
+        )
+
+    mock_update.assert_not_awaited()
+
+
+@pytest.mark.services
+@pytest.mark.asyncio
+async def test_postpone_event_rejects_past_timed_datetime(monkeypatch):
+    existing = {
+        "id": "event_001",
+        "status": "confirmed",
+        "start": {
+            "dateTime": "2026-10-30T10:00:00+05:30",
+        },
+        "end": {
+            "dateTime": "2026-10-30T11:00:00+05:30",
+        },
+    }
+
+    mock_update = AsyncMock()
+
+    monkeypatch.setattr(
+        event_service,
+        "update_calendar_event",
+        mock_update,
+    )
+
+    with pytest.raises(ValueError):
+        await event_service.postpone_event(
+            "event_001",
+            datetime(2026, 10, 31, 10, 0, tzinfo=TZ),
+            datetime(2026, 10, 31, 11, 0, tzinfo=TZ),
+            existing_event=existing,
+        )
+
+    mock_update.assert_not_awaited()

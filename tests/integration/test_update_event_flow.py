@@ -1,12 +1,28 @@
 
 from unittest.mock import AsyncMock, patch
-
 import pytest
 from fastmcp.exceptions import ToolError
-
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from utils import datetime_utils
 import server
 
-
+# fixture
+@pytest.fixture(autouse=True)
+def freeze_calendar_time(monkeypatch):
+    monkeypatch.setattr(
+        datetime_utils,
+        "get_now",
+        lambda: datetime(
+            2026,
+            11,
+            1,
+            8,
+            0,
+            tzinfo=ZoneInfo("UTC"),
+        ),
+    )
+    
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_update_event_title():
@@ -128,6 +144,55 @@ async def test_update_event_unsupported_field():
         await server.edit_calendar_event(
             event_id="event_001",
             updates={"invalid_field": "value"},
+        )
+
+    mock_update.assert_not_awaited()
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_update_event_rejects_past_timed_start():
+    with (
+        patch(
+            "server.update_event",
+            new_callable=AsyncMock,
+        ) as mock_update,
+        pytest.raises(ToolError),
+    ):
+        await server.edit_calendar_event(
+            event_id="event_001",
+            updates={
+                "start": {
+                    "dateTime": "2026-10-31T10:00:00+05:30",
+                },
+                "end": {
+                    "dateTime": "2026-10-31T11:00:00+05:30",
+                },
+            },
+        )
+
+    mock_update.assert_not_awaited()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_update_event_rejects_past_all_day_start():
+    with (
+        patch(
+            "server.update_event",
+            new_callable=AsyncMock,
+        ) as mock_update,
+        pytest.raises(ToolError),
+    ):
+        await server.edit_calendar_event(
+            event_id="event_001",
+            updates={
+                "start": {
+                    "date": "2026-10-31",
+                },
+                "end": {
+                    "date": "2026-11-01",
+                },
+            },
         )
 
     mock_update.assert_not_awaited()

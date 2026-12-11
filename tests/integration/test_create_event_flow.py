@@ -1,11 +1,26 @@
 
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
-
 import pytest
 from fastmcp.exceptions import ToolError
-
 import server
+from datetime import datetime, timezone
+import pytest
+from utils import datetime_utils
+
+
+@pytest.fixture(autouse=True)
+def freeze_calendar_time(monkeypatch):
+    fixed_now = datetime(
+        2026, 11, 1, 0, 0,
+        tzinfo=timezone.utc,
+    )
+
+    monkeypatch.setattr(
+        datetime_utils,
+        "get_now",
+        lambda: fixed_now,
+    )
 
 
 @pytest.mark.integration

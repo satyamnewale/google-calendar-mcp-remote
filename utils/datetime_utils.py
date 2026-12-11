@@ -210,6 +210,53 @@ def parse_date_or_datetime(
     return parse_datetime(value)
 
 
+
+def validate_event_start_not_in_past(
+    value: str | date | datetime,
+    all_day: bool = False,
+    field_name: str = "start",
+) -> str | date | datetime:
+    """
+    Reject event start dates or datetimes that are already in the past.
+
+    All-day events:
+        Compare calendar dates in the active calendar timezone.
+
+    Timed events:
+        Compare timezone-aware datetimes in the active calendar timezone.
+
+    The original input is returned so this function can be used
+    directly inside Pydantic validators.
+    """
+
+    if all_day:
+        event_date = resolve_date_expression(value)
+
+        today = get_now().date()
+
+        if event_date < today:
+            raise ValueError(
+                f"{field_name} cannot be in the past. "
+                f"Received {event_date.isoformat()}, "
+                f"but today's date is {today.isoformat()}."
+            )
+
+    else:
+        event_datetime = parse_datetime(value)
+
+        current_datetime = get_now()
+
+        if event_datetime < current_datetime:
+            raise ValueError(
+                f"{field_name} cannot be in the past. "
+                f"Received {event_datetime.isoformat()}, "
+                f"but the current time is "
+                f"{current_datetime.isoformat()}."
+            )
+
+    return value
+
+
 def to_rfc3339(value: datetime) -> str:
     """Convert a datetime into RFC3339 format."""
     if not isinstance(value, datetime):

@@ -15,7 +15,22 @@ from schemas.event_schema import (
     AvailableSlotsSchema,
 )
 
+from utils import datetime_utils
+from datetime import datetime
+
 from utils.recurrence_utils import build_recurrence_rule
+
+# fixture
+@pytest.fixture(autouse=True)
+def freeze_calendar_time(monkeypatch):
+    monkeypatch.setattr(
+        datetime_utils,
+        "get_now",
+        lambda: datetime(
+            2026, 11, 1, 8, 0,
+            tzinfo=datetime_utils.get_timezone(),
+        ),
+    )
 
 @pytest.mark.unit
 def get_payload(**overrides):
@@ -484,3 +499,134 @@ def test_delete_event_schema_rejects_invalid_scope():
                 "recurrence_scope": "all",
             }
         )
+
+# --------------------------------------------------
+# CREATE EVENT PAST DATE / TIME VALIDATION
+# --------------------------------------------------
+
+@pytest.mark.unit
+def test_create_event_schema_rejects_past_all_day_date():
+    with pytest.raises(ValidationError):
+        CreateEventSchema.model_validate(
+            {
+                "title": "Past All Day Event",
+                "start": "2026-10-31",
+                "all_day": True,
+            }
+        )
+
+
+@pytest.mark.unit
+def test_create_event_schema_accepts_today_all_day_date():
+    result = CreateEventSchema.model_validate(
+        {
+            "title": "Today's All Day Event",
+            "start": "2026-11-01",
+            "all_day": True,
+        }
+    )
+
+    assert result.start == "2026-11-01"
+
+
+@pytest.mark.unit
+def test_create_event_schema_rejects_past_timed_datetime():
+    with pytest.raises(ValidationError):
+        CreateEventSchema.model_validate(
+            {
+                "title": "Past Timed Event",
+                "start": "2026-10-31T10:00:00+05:30",
+                "all_day": False,
+            }
+        )
+
+
+@pytest.mark.unit
+def test_create_event_schema_rejects_earlier_time_today():
+    with pytest.raises(ValidationError):
+        CreateEventSchema.model_validate(
+            {
+                "title": "Earlier Today",
+                "start": "2026-11-01T07:59:00+05:30",
+                "all_day": False,
+            }
+        )
+
+
+@pytest.mark.unit
+def test_create_event_schema_accepts_future_time_today():
+    result = CreateEventSchema.model_validate(
+        {
+            "title": "Later Today",
+            "start": "2026-11-01T15:00:00+05:30",
+            "all_day": False,
+        }
+    )
+
+    assert result.start == "2026-11-01T15:00:00+05:30"
+
+
+# --------------------------------------------------
+# UPDATE EVENT START VALIDATION
+# --------------------------------------------------
+
+@pytest.mark.unit
+def test_update_event_schema_rejects_past_all_day_start():
+    with pytest.raises(ValidationError):
+        UpdateEventSchema.model_validate(
+            {
+                "event_id": "event_001",
+                "updates": {
+                    "start": {
+                        "date": "2026-10-31",
+                    },
+                },
+            }
+        )
+
+
+@pytest.mark.unit
+def test_update_event_schema_rejects_past_timed_start():
+    with pytest.raises(ValidationError):
+        UpdateEventSchema.model_validate(
+            {
+                "event_id": "event_001",
+                "updates": {
+                    "start": {
+                        "dateTime": "2026-10-31T10:00:00+05:30",
+                    },
+                },
+            }
+        )
+
+
+@pytest.mark.unit
+def test_update_event_schema_accepts_future_start():
+    result = UpdateEventSchema.model_validate(
+        {
+            "event_id": "event_001",
+            "updates": {
+                "start": {
+                    "dateTime": "2026-11-02T10:00:00+05:30",
+                },
+            },
+        }
+    )
+
+    assert result.updates["start"]["dateTime"] == (
+        "2026-11-02T10:00:00+05:30"
+    )
+
+
+@pytest.mark.unit
+def test_update_event_schema_allows_metadata_only_update():
+    result = UpdateEventSchema.model_validate(
+        {
+            "event_id": "event_001",
+            "updates": {
+                "summary": "Updated title",
+            },
+        }
+    )
+
+    assert result.updates["summary"] == "Updated title"
