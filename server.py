@@ -537,40 +537,49 @@ async def edit_calendar_event(
     ],
 ) -> dict:
     """
-<description>
-Update selected properties of an existing Google Calendar event.
+    <description>
+    Create a new Google Calendar event or recurring event.
 
-<when_to_use>
-- When the user wants to rename an event.
-- When the user wants to change its location, description, or schedule.
-</when_to_use>
+    <when_to_use>
+    - Use when the user wants to schedule a meeting, task, or event.
+    - Supports single and recurring events.
+    </when_to_use>
 
-<input>
-- event_id: String containing the existing Google Calendar event ID.
-- updates: Non-empty dictionary containing fields to change.
-- Supported keys: summary, description, location, start, end, reminders, recurrence, visibility, transparency.
-- Schedule changes require both start and end.
-</input>
+    <input>
+    - title: String, 1–200 characters.
+    - start: YYYY-MM-DD or ISO 8601 datetime.
+    - end: Optional matching date or datetime.
+    - description: Optional string.
+    - location: Optional string.
+    - all_day: Boolean, default false.
+    - recurrence_frequency: DAILY, WEEKLY, MONTHLY, YEARLY, or null.
+    - recurrence_interval: Integer, 1–365, default 1.
+    - recurrence_days: List of MO, TU, WE, TH, FR, SA, SU.
+    - recurrence_count: Optional integer, 1–500.
+    - recurrence_until: Optional final date or datetime.
+    - recurrence_indefinite: Boolean, default false.
+    - reminder_minutes: Integer, 0–40320, default 10.
+    - allow_conflict: Boolean, default false.
+    </input>
 
-<working>
-- Retrieves the existing event using its ID.
-- Validates the requested changes.
-- Applies only the supplied fields.
-- Uses event version information to protect against concurrent changes.
-</working>
+    <working>
+    - Validates inputs and date values.
+    - Checks existing calendar commitments.
+    - Builds recurrence settings and creates the event.
+    </working>
 
-<output>
-- Updated event information.
-- Event ID and operation result.
-</output>
+    <output>
+    - Event details, ID, and success status.
+    - Conflict details when applicable.
+    </output>
 
-<important_points>
-- updates must be a non-empty dictionary.
-- Do not include fields that should remain unchanged.
-- Provide both start and end when changing the schedule.
-- Use get_calendar_event when the event details are unknown.
-</important_points>
-</description>
+    <important_points>
+    - All-day end dates are inclusive.
+    - Count and until cannot be combined.
+    - Indefinite recurrence checks conflicts for 90 days.
+    - Conflict override requires user confirmation.
+    </important_points>
+    </description>
     """
 
     payload = UpdateEventSchema.model_validate(
@@ -621,41 +630,40 @@ async def remove_calendar_event(
     ] = None,
 ) -> dict:
     """
-<description>
-Delete an existing Google Calendar event or a recurring event series.
+    <description>
+    Update selected properties of an existing Google Calendar event.
 
-<when_to_use>
-- When the user explicitly asks to delete an event.
-- When the user wants to remove one occurrence or an entire recurring series.
-</when_to_use>
+    <when_to_use>
+    - Use when the user wants to rename or modify an event.
+    - Use when changing its description, location, or schedule.
+    </when_to_use>
 
-<input>
-- event_id: String containing the existing event ID.
-- confirmed: Boolean, default false. Must be true.
-- recurrence_scope: Optional literal value, event or series.
-</input>
+    <input>
+    - event_id: Required string containing the existing event ID.
+    - updates: Required non-empty dictionary.
+    - Supported keys: summary, description, location, start, end, reminders, recurrence, visibility, transparency.
+    - Schedule changes require both start and end.
+    </input>
 
-<working>
-- Validates the event ID and confirmation.
-- Checks whether the event is recurring.
-- Determines which event or series should be removed.
-- Sends the deletion request to Google Calendar.
-</working>
+    <working>
+    - Retrieves the existing event.
+    - Validates the requested changes.
+    - Updates only the supplied fields.
+    - Uses event version information to handle concurrent changes.
+    </working>
 
-<output>
-- Deletion status.
-- Deleted event information.
-- Event ID.
-</output>
+    <output>
+    - Updated event information.
+    - Event ID and operation result.
+    </output>
 
-<important_points>
-- confirmed must be true before deletion.
-- Recurring events require an explicit recurrence_scope.
-- event deletes one occurrence.
-- series deletes the entire recurring series.
-- Never assume user confirmation.
-</important_points>
-</description>
+    <important_points>
+    - updates cannot be empty.
+    - Include only fields that need changes.
+    - Provide both start and end for schedule changes.
+    - Use get_calendar_event when event details are unknown.
+    </important_points>
+    </description>
     """
 
     payload = DeleteEventSchema.model_validate(
@@ -701,40 +709,38 @@ async def get_calendar_event(
     ],
 ) -> dict:
     """
-<description>
-Retrieve the available details of a specific Google Calendar event.
+    <description>
+    Retrieve the available details of a specific Google Calendar event.
 
-<when_to_use>
-- When the user asks for details about an existing event.
-- Before editing, postponing, or deleting an event.
-- When the event ID is already known.
-</when_to_use>
+    <when_to_use>
+    - Use when the user asks about an existing event.
+    - Use before editing, postponing, or deleting an event.
+    </when_to_use>
 
-<input>
-- event_id: String containing the unique Google Calendar event ID.
-</input>
+    <input>
+    - event_id: Required string containing the unique Google Calendar event ID.
+    </input>
 
-<working>
-- Receives the event ID.
-- Retrieves the event from Google Calendar.
-- Extracts and returns its available information.
-- Does not make changes to the event.
-</working>
+    <working>
+    - Validates the supplied event ID.
+    - Retrieves the event from Google Calendar.
+    - Extracts and returns its available information.
+    </working>
 
-<output>
-- Event ID and title.
-- Description and location.
-- Start and end dates or times.
-- Timezone and recurrence details.
-- Available attendees, reminders, and status.
-</output>
+    <output>
+    - Event ID and title.
+    - Description and location.
+    - Start and end dates or times.
+    - Timezone and recurrence details.
+    - Other available event information.
+    </output>
 
-<important_points>
-- Requires a valid event ID.
-- Does not create, edit, or delete events.
-- Use find_calendar_events when the event ID is unknown.
-</important_points>
-</description>
+    <important_points>
+    - Requires a valid event ID.
+    - Does not modify the event.
+    - Use find_calendar_events when the event ID is unknown.
+    </important_points>
+    </description>
     """
 
     payload = GetEventSchema.model_validate(
@@ -784,42 +790,41 @@ async def postpone_calendar_event(
     ],
 ) -> dict:
     """
-<description>
-Change the date or time of an existing Google Calendar event.
+    <description>
+    Change the date or time of an existing Google Calendar event.
 
-<when_to_use>
-- When the user wants to postpone an existing meeting.
-- When the user wants to move an event to another date or time.
-</when_to_use>
+    <when_to_use>
+    - Use when the user wants to postpone an existing meeting.
+    - Use when moving an event to another date or time.
+    </when_to_use>
 
-<input>
-- event_id: String containing the existing event ID.
-- new_start: ISO date for all-day events or ISO datetime for timed events.
-- new_end: Inclusive final date for all-day events or exact ISO datetime for timed events.
-</input>
+    <input>
+    - event_id: Required string containing the existing event ID.
+    - new_start: Required YYYY-MM-DD date or ISO datetime.
+    - new_end: Required inclusive final date for all-day events or exact datetime for timed events.
+    </input>
 
-<working>
-- Retrieves the existing event.
-- Identifies whether it is an all-day or timed event.
-- Validates the new start and end.
-- Checks that the new start is not in the past.
-- Updates the event while preserving other properties.
-</working>
+    <working>
+    - Retrieves the existing event.
+    - Identifies whether it is all-day or timed.
+    - Validates the new schedule.
+    - Checks that the new start is not in the past.
+    - Updates the event while preserving other properties.
+    </working>
 
-<output>
-- Updated event details.
-- Event ID and new start and end.
-- Operation status.
-</output>
+    <output>
+    - Updated event details.
+    - Event ID and new schedule.
+    - Operation status.
+    </output>
 
-<important_points>
-- Requires a valid event ID.
-- The new start must precede the new end.
-- All-day end dates are inclusive.
-- Preserve the event's intended timezone.
-- Use edit_calendar_event for general property changes.
-</important_points>
-</description>
+    <important_points>
+    - New start must precede new end.
+    - All-day end dates are inclusive.
+    - Preserve the intended timezone.
+    - Use edit_calendar_event for general property changes.
+    </important_points>
+    </description>
     """
 
     payload = PostponeEventSchema.model_validate(
@@ -914,43 +919,42 @@ async def find_calendar_events(
     ] = None,
 ) -> list:
     """
-<description>
-Find Google Calendar events within a specified date or datetime range.
+    <description>
+    Find Google Calendar events within a specified date or datetime range.
 
-<when_to_use>
-- When the user wants to see upcoming or previous meetings.
-- When searching for events on a particular day, week, or month.
-- When the user provides an event title to narrow the search.
-</when_to_use>
+    <when_to_use>
+    - Use when the user wants upcoming or previous meetings.
+    - Use when searching events for a particular day, week, or month.
+    - Use when the user provides an event title.
+    </when_to_use>
 
-<input>
-- start: Required ISO date, ISO datetime, or supported natural date expression.
-- end: Required ISO date, ISO datetime, or supported natural date expression.
-- title: Optional string, maximum 200 characters, used for partial title matching.
-</input>
+    <input>
+    - start: Required ISO date, ISO datetime, or supported natural date expression.
+    - end: Required ISO date, ISO datetime, or supported natural date expression.
+    - title: Optional string, maximum 200 characters.
+    </input>
 
-<working>
-- Validates the requested date range.
-- Retrieves calendar events within that range.
-- Filters events by title when provided.
-- Returns matching events in chronological order.
-</working>
+    <working>
+    - Validates the requested date range.
+    - Retrieves events within that range.
+    - Applies case-insensitive partial title matching when provided.
+    - Returns matching events chronologically.
+    </working>
 
-<output>
-- Matching event IDs and titles.
-- Event descriptions and locations.
-- Start and end information.
-- Other available event details.
-</output>
+    <output>
+    - Matching event IDs and titles.
+    - Event descriptions and locations.
+    - Start and end information.
+    - Other available event details.
+    </output>
 
-<important_points>
-- Start and end are required.
-- Date-only end boundaries include the entire final date.
-- Title matching is case-insensitive and uses partial matching.
-- Retrieval limits apply.
-- Use get_calendar_event for complete details of one event.
-</important_points>
-</description>
+    <important_points>
+    - start and end are required.
+    - Date-only end includes the entire final date.
+    - Retrieval limits apply.
+    - Use get_calendar_event for complete details.
+    </important_points>
+    </description>
     """
 
     payload = SearchEventsSchema.model_validate(
@@ -1006,42 +1010,42 @@ async def find_similar_calendar_events(
     ],
 ) -> list:
     """
-<description>
-Find calendar events with titles similar to a given search phrase.
+    <description>
+    Find calendar events with titles similar to a given search phrase.
 
-<when_to_use>
-- When the exact event title is unknown.
-- When the user remembers only part of an event title.
-- When looking for events with similar names.
-</when_to_use>
+    <when_to_use>
+    - Use when the exact event title is unknown.
+    - Use when the user remembers only part of an event title.
+    - Use when searching for events with similar names.
+    </when_to_use>
 
-<input>
-- title: Required search phrase, string, 1–200 characters.
-- start: Required ISO date, ISO datetime, or supported natural date expression.
-- end: Required ISO date, ISO datetime, or supported natural date expression.
-</input>
+    <input>
+    - title: Required string, 1–200 characters.
+    - start: Required ISO date, ISO datetime, or supported natural date expression.
+    - end: Required ISO date, ISO datetime, or supported natural date expression.
+    </input>
 
-<working>
-- Validates the search phrase and date range.
-- Retrieves events within the requested period.
-- Compares event titles using character-sequence similarity.
-- Ranks matching events according to their similarity.
-</working>
+    <working>
+    - Validates the search phrase and date range.
+    - Retrieves events within the requested period.
+    - Compares event titles using character-sequence similarity.
+    - Ranks matching events by similarity.
+    </working>
 
-<output>
-- Matching event details.
-- Event IDs and titles.
-- Similarity scores.
-</output>
+    <output>
+    - Matching event details.
+    - Event IDs and titles.
+    - Similarity scores.
+    </output>
 
-<important_points>
-- All three inputs are required.
-- Results depend on the selected date range.
-- Uses title similarity, not meaning-based search.
-- Retrieval limits apply.
-- Use get_calendar_event to inspect a selected result.
-</important_points>
-</description>
+    <important_points>
+    - All three inputs are required.
+    - Results depend on the selected date range.
+    - Matching uses title similarity, not meaning.
+    - Retrieval limits apply.
+    - Use get_calendar_event to inspect a result.
+    </important_points>
+    </description>
     """
 
     payload = SimilarEventsSchema.model_validate(
@@ -1088,42 +1092,42 @@ async def get_calendar_overview(
     ] = None,
 ) -> dict:
     """
-<description>
-Generate an overview of calendar events for a selected day, week, or month.
+    <description>
+    Generate a calendar overview for a selected day, week, or month.
 
-<when_to_use>
-- When the user wants a daily, weekly, or monthly schedule.
-- When the user wants to understand their upcoming calendar commitments.
-- When the user asks how many meetings are scheduled during a period.
-</when_to_use>
+    <when_to_use>
+    - Use when the user requests a daily, weekly, or monthly schedule.
+    - Use when reviewing upcoming calendar commitments.
+    - Use when checking the number of meetings in a period.
+    </when_to_use>
 
-<input>
-- period: Required literal value: day, week, or month.
-- value: Optional string containing a date or period expression.
-- Examples: today, tomorrow, next week, November 2026.
-</input>
+    <input>
+    - period: Required literal value: day, week, or month.
+    - value: Optional string containing a date or period expression.
+    - Examples: today, tomorrow, next week, November 2026.
+    </input>
 
-<working>
-- Validates the requested period.
-- Determines the date range.
-- Retrieves events for that period.
-- Organizes events into the requested calendar overview.
-</working>
+    <working>
+    - Validates the requested period.
+    - Determines the corresponding date range.
+    - Retrieves calendar events.
+    - Organizes events into the requested overview.
+    </working>
 
-<output>
-- Requested period boundaries.
-- Calendar event details.
-- Daily event groups.
-- Event counts.
-</output>
+    <output>
+    - Requested period boundaries.
+    - Calendar event details.
+    - Daily event groups.
+    - Event counts.
+    </output>
 
-<important_points>
-- period accepts only day, week, or month.
-- value defaults to the current period when omitted.
-- Multi-day events may appear across multiple calendar dates.
-- Use find_calendar_events for a custom date range.
-</important_points>
-</description>
+    <important_points>
+    - period accepts only day, week, or month.
+    - value defaults to the current period.
+    - Multi-day events may appear across multiple dates.
+    - Use find_calendar_events for custom date ranges.
+    </important_points>
+    </description>
     """
 
     payload = CalendarOverviewSchema.model_validate(
@@ -1164,43 +1168,42 @@ async def check_calendar_availability(
     ],
 ) -> dict:
     """
-<description>
-Check whether a specified date and time range contains existing calendar commitments.
+    <description>
+    Check whether a specified date and time range contains calendar commitments.
 
-<when_to_use>
-- When the user asks whether they are free at a particular time.
-- Before scheduling a meeting where existing commitments matter.
-- When checking for overlapping calendar events.
-</when_to_use>
+    <when_to_use>
+    - Use when the user asks whether they are free at a particular time.
+    - Use before scheduling a meeting.
+    - Use when checking overlapping calendar events.
+    </when_to_use>
 
-<input>
-- start: Required ISO datetime containing date, time, and timezone information.
-- end: Required ISO datetime containing date, time, and timezone information.
-- End must be later than start.
-</input>
+    <input>
+    - start: Required ISO 8601 datetime with date, time, and timezone.
+    - end: Required ISO 8601 datetime with date, time, and timezone.
+    - end must be later than start.
+    </input>
 
-<working>
-- Validates the requested time range.
-- Queries Google Calendar FreeBusy.
-- Retrieves existing busy periods.
-- Checks whether any busy periods overlap the requested interval.
-</working>
+    <working>
+    - Validates the requested time range.
+    - Queries Google Calendar FreeBusy.
+    - Retrieves existing busy periods.
+    - Checks for overlapping commitments.
+    </working>
 
-<output>
-- Availability status.
-- Existing busy periods.
-- Requested start and end.
-- Relevant calendar information.
-</output>
+    <output>
+    - Availability status.
+    - Existing busy periods.
+    - Requested start and end.
+    - Relevant calendar information.
+    </output>
 
-<important_points>
-- Both inputs are required.
-- Use unambiguous timezone-aware datetimes.
-- End must be after start.
-- This tool only checks availability.
-- It does not create or reserve calendar events.
-</important_points>
-</description>
+    <important_points>
+    - Both inputs are required.
+    - Use unambiguous timezone-aware datetimes.
+    - This tool only checks availability.
+    - It does not create or reserve events.
+    </important_points>
+    </description>
     """
 
     payload = AvailabilitySchema.model_validate(
@@ -1295,45 +1298,45 @@ async def suggest_available_slots(
     ] = False,
 ) -> list:
     """
-<description>
-Find suitable free time slots within a specified calendar date or datetime range.
+    <description>
+    Find suitable free time slots within a specified calendar date or datetime range.
 
-<when_to_use>
-- When the user wants alternative meeting times.
-- When the user asks for available slots during working hours.
-- When a meeting needs a specific duration and several possible timings.
-</when_to_use>
+    <when_to_use>
+    - Use when the user wants alternative meeting times.
+    - Use when finding available slots during working hours.
+    - Use when a meeting requires a specific duration.
+    </when_to_use>
 
-<input>
-- start: Required ISO 8601 datetime with timezone.
-- end: Required ISO date or ISO datetime.
-- duration_minutes: Integer, 1–1440, default 60.
-- slot_interval_minutes: Integer, 1–1440, default 15.
-- max_suggestions: Integer, 1–50, default 10.
-- workday_start_time: Optional HH:MM string.
-- workday_end_time: Optional HH:MM string.
-- exclude_weekends: Boolean, default false.
-</input>
+    <input>
+    - start: Required ISO 8601 datetime with timezone.
+    - end: Required ISO date or ISO datetime.
+    - duration_minutes: Integer, 1–1440, default 60.
+    - slot_interval_minutes: Integer, 1–1440, default 15.
+    - max_suggestions: Integer, 1–50, default 10.
+    - workday_start_time: Optional HH:MM string.
+    - workday_end_time: Optional HH:MM string.
+    - exclude_weekends: Boolean, default false.
+    </input>
 
-<working>
-- Retrieves existing busy periods.
-- Generates possible meeting start times.
-- Checks each candidate against existing commitments.
-- Applies working-hour and weekend restrictions when provided.
-</working>
+    <working>
+    - Retrieves existing busy periods.
+    - Generates possible meeting start times.
+    - Checks candidates against existing commitments.
+    - Applies working-hour and weekend restrictions when provided.
+    </working>
 
-<output>
-- Suggested available start and end times.
-- List of candidate meeting slots.
-</output>
+    <output>
+    - Suggested available start and end times.
+    - List of candidate meeting slots.
+    </output>
 
-<important_points>
-- End boundary is exclusive.
-- Working-hour values use HH:MM format.
-- Suggestions do not reserve or create events.
-- Check availability again before creating an event.
-</important_points>
-</description>
+    <important_points>
+    - End boundary is exclusive.
+    - Working-hour values must use HH:MM.
+    - Suggestions do not reserve or create events.
+    - Check availability again before creating an event.
+    </important_points>
+    </description>
     """
 
     payload = AvailableSlotsSchema.model_validate(
@@ -1375,40 +1378,39 @@ Find suitable free time slots within a specified calendar date or datetime range
 @handle_tool_errors
 async def get_calendar_list() -> list:
     """
-<description>
-Retrieve the list of calendars accessible through the authenticated Google account.
+    <description>
+    Retrieve the calendars accessible through the authenticated Google account.
 
-<when_to_use>
-- When the user wants to see their available calendars.
-- When identifying which calendar to use for an event.
-- When calendar information is needed before scheduling.
-</when_to_use>
+    <when_to_use>
+    - Use when the user wants to see available calendars.
+    - Use when identifying calendars before scheduling an event.
+    </when_to_use>
 
-<input>
-- No input parameters are required.
-</input>
+    <input>
+    - No input parameters are required.
+    </input>
 
-<working>
-- Connects to the authenticated Google Calendar account.
-- Retrieves accessible calendars.
-- Extracts the calendar ID, display name, primary status, and timezone.
-- Returns the calendar information as a list.
-</working>
+    <working>
+    - Connects to the authenticated Google Calendar account.
+    - Retrieves accessible calendars.
+    - Extracts calendar IDs, display names, primary status, and timezones.
+    - Returns the calendar information as a list.
+    </working>
 
-<output>
-- Calendar IDs.
-- Calendar display names.
-- Primary-calendar status.
-- Calendar timezone when available.
-</output>
+    <output>
+    - Calendar IDs.
+    - Calendar display names.
+    - Primary-calendar status.
+    - Calendar timezone when available.
+    </output>
 
-<important_points>
-- Requires valid Google Calendar authentication.
-- Returns calendars accessible to the authenticated account.
-- Does not create, update, or delete calendars.
-- Use the returned calendar ID when a tool supports calendar selection.
-</important_points>
-</description>
+    <important_points>
+    - Requires valid Google Calendar authentication.
+    - Returns calendars accessible to the account.
+    - Does not create, update, or delete calendars.
+    - Use the returned calendar ID when another tool supports calendar selection.
+    </important_points>
+    </description>
     """
 
     calendars = await list_calendars()
@@ -1430,40 +1432,40 @@ async def google_calendar_timezone(
     calendar_id: str = "primary",
 ) -> dict:
     """
-<description>
-Retrieve the configured timezone of a Google Calendar.
+    <description>
+    Retrieve the configured timezone of a Google Calendar.
 
-<when_to_use>
-- When the user needs to know the timezone of a calendar.
-- When checking the timezone before working with calendar events.
-- When identifying the timezone configured for the primary or another calendar.
-</when_to_use>
+    <when_to_use>
+    - Use when the user asks about a calendar's timezone.
+    - Use when checking timezone settings before working with events.
+    - Use when identifying the timezone of a selected calendar.
+    </when_to_use>
 
-<input>
-- calendar_id: String containing the Google Calendar ID.
-- Default value: primary.
-- Use primary to select the authenticated user's primary calendar.
-</input>
+    <input>
+    - calendar_id: String containing the Google Calendar ID.
+    - Default value: primary.
+    - Use primary for the authenticated user's primary calendar.
+    </input>
 
-<working>
-- Connects to the authenticated Google Calendar service.
-- Requests calendar information using the supplied calendar ID.
-- Retrieves the calendar's timezone and display name.
-</working>
+    <working>
+    - Connects to the authenticated Google Calendar service.
+    - Requests calendar information using calendar_id.
+    - Retrieves the calendar's display name and timezone.
+    </working>
 
-<output>
-- calendar_id: Google Calendar ID.
-- calendar_name: Calendar display name.
-- calendar_timezone: Configured timezone.
-</output>
+    <output>
+    - calendar_id: Google Calendar ID.
+    - calendar_name: Calendar display name.
+    - calendar_timezone: Configured timezone.
+    </output>
 
-<important_points>
-- calendar_id defaults to primary.
-- Requires valid Google Calendar authentication.
-- Returns information for the selected calendar.
-- Does not change the calendar timezone.
-</important_points>
-</description>
+    <important_points>
+    - calendar_id defaults to primary.
+    - Requires valid Google Calendar authentication.
+    - Returns information for the selected calendar.
+    - Does not change timezone settings.
+    </important_points>
+    </description>
     """
 
     async with await get_calendar_service() as service:
