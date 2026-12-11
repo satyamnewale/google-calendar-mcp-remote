@@ -249,20 +249,27 @@ def test_parse_search_range_includes_entire_end_date():
 
 @pytest.mark.unit
 def test_parse_search_range_preserves_explicit_datetime():
+    start_input = "2026-11-10T10:00:00+05:30"
+    end_input = "2026-11-10T11:00:00+05:30"
+
     start, end = parse_search_range(
-        "2026-11-10T10:00:00+05:30",
-        "2026-11-10T11:00:00+05:30",
+        start_input,
+        end_input,
     )
 
-    assert start == datetime(
-        2026, 11, 10, 4, 30,
-        tzinfo=TIMEZONE,
-    )
+    expected_start = datetime.fromisoformat(
+        start_input
+    ).astimezone(TIMEZONE)
 
-    assert end == datetime(
-        2026, 11, 10, 5, 30,
-        tzinfo=TIMEZONE,
-    )
+    expected_end = datetime.fromisoformat(
+        end_input
+    ).astimezone(TIMEZONE)
+
+    assert start == expected_start
+    assert end == expected_end
+
+    assert start.tzinfo.key == TIMEZONE.key
+    assert end.tzinfo.key == TIMEZONE.key
 
 @pytest.mark.unit
 def test_parse_search_range_supports_relative_date():
